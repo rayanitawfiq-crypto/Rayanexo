@@ -40,6 +40,29 @@ import { APP_LANGUAGES, STRINGS } from "./i18n.js";
 
 const ADMIN_EMAIL = "rayanitawfiq@gmail.com";
 
+const ICONS = {
+  menu: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9h16M4 15h16"/></svg>`,
+  plus: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`,
+  close: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>`,
+  chevronDown: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`,
+  check: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>`,
+  sparkle: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.9 5.3L19 10.2l-5.1 1.9L12 17.5l-1.9-5.4L5 10.2l5.1-1.9Z"/></svg>`,
+  library: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg>`,
+  image: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>`,
+  video: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 10 6-3v10l-6-3Z"/></svg>`,
+  globe: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19M12 2.5a14 14 0 0 1 0 19 14 14 0 0 1 0-19Z"/></svg>`,
+  crown: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m3 18 1.5-10 4.5 4 3-6 3 6 4.5-4L21 18Z"/><path d="M4 21h16"/></svg>`,
+  shield: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg>`,
+  paperclip: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 1 1 5.7 5.7l-9.2 9.2a2 2 0 1 1-2.8-2.8l8.5-8.5"/></svg>`,
+  arrowUp: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>`,
+  edit: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>`,
+  trash: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>`,
+  copy: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
+  download: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>`,
+  user: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>`,
+  external: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>`,
+};
+
 const PLANS = {
   free: { wire: "free", chatLimit: 20, imageLimit: 3, videoLimit: 50, defaultUsd: 0 },
   pro: { wire: "pro", chatLimit: 250, imageLimit: 35, videoLimit: 350, defaultUsd: 20 },
@@ -47,9 +70,9 @@ const PLANS = {
 };
 
 const MODEL_OPTIONS = [
-  { id: "gemini-4-hydrogen", label: "Pro Chat", tag: "Flagship" },
-  { id: "gemini-3.8-flash", label: "Balanced Chat", tag: "Balanced" },
-  { id: "gemini-3.5-flash-lite", label: "Fast Chat", tag: "Instant" },
+  { id: "gemini-4-hydrogen", label: "Pro Chat", tag: "Flagship reasoning" },
+  { id: "gemini-3.8-flash", label: "Balanced Chat", tag: "Fast & smart" },
+  { id: "gemini-3.5-flash-lite", label: "Fast Chat", tag: "Instant replies" },
 ];
 
 const DEFAULT_PAYMENT_METHODS = [
@@ -74,9 +97,11 @@ const state = {
   theme: localStorage.getItem("pref_theme") || "dark",
   section: "ASK",
   selectedModel: MODEL_OPTIONS[0].id,
+  modelMenuOpen: false,
   selectedChatId: null,
   chats: [],
   messages: [],
+  optimisticPrompt: null,
   streamingText: null,
   isSending: false,
   attachedImage: null,
@@ -96,8 +121,8 @@ const state = {
   adminOrderFilter: "pending",
   libraryFilter: "all",
   webState: { html: "", mode: "preview", viewport: "mobile", loading: false },
-  imageState: { ratio: "1:1", style: "Photorealistic", items: [], loading: false },
-  videoState: { duration: "10s", ratio: "16:9", style: "Cinematic", items: [], loading: false },
+  imageState: { ratio: "1:1", style: "Photorealistic", items: [], pending: null, loading: false },
+  videoState: { duration: "10s", ratio: "16:9", style: "Cinematic", items: [], pending: null, loading: false },
   searchQuery: "",
   pendingAuthAction: null,
   unsubs: [],
@@ -155,8 +180,11 @@ function showToast(msg) {
   el.textContent = msg;
   el.classList.remove("hidden");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.add("hidden"), 3500);
+  toastTimer = setTimeout(() => el.classList.add("hidden"), 4000);
 }
+document.getElementById("toastBanner")?.addEventListener("click", () => {
+  document.getElementById("toastBanner")?.classList.add("hidden");
+});
 
 function formatAuthError(err) {
   const code = err?.code || "";
@@ -171,6 +199,8 @@ function applyLocaleAndTheme() {
   document.documentElement.lang = langMeta.code;
   document.documentElement.dir = langMeta.rtl ? "rtl" : "ltr";
   document.documentElement.setAttribute("data-theme", state.theme === "light" ? "light" : "dark");
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) metaTheme.setAttribute("content", state.theme === "light" ? "#f2f2f7" : "#000000");
 }
 
 function renderMarkdown(md) {
@@ -208,6 +238,29 @@ function compressImageFileToBase64(file, maxDim = 720, maxLen = 320000) {
     };
     img.src = url;
   });
+}
+
+// Strict Gemini turn-alternation sanitizer:
+// Ensures history starts with 'user', strictly alternates 'user' <-> 'model',
+// and NEVER ends with 'user' before calling chat.sendMessageStream().
+function buildSanitizedGeminiHistory(messages) {
+  const cleaned = [];
+  for (const m of messages.slice(-14)) {
+    const text = String(m?.content || "").trim();
+    if (!text) continue;
+    const role = m.role === "model" ? "model" : "user";
+    if (cleaned.length === 0 && role === "model") continue;
+    if (cleaned.length > 0 && cleaned[cleaned.length - 1].role === role) {
+      // Replace consecutive same-role message with the newer one to keep strict alternation
+      cleaned[cleaned.length - 1] = { role, parts: [{ text }] };
+    } else {
+      cleaned.push({ role, parts: [{ text }] });
+    }
+  }
+  while (cleaned.length > 0 && cleaned[cleaned.length - 1].role === "user") {
+    cleaned.pop();
+  }
+  return cleaned;
 }
 
 async function initFirebase() {
@@ -383,6 +436,9 @@ function selectChatSession(chatId) {
     const q = query(collection(state.db, "users", state.user.uid, "chats", chatId, "messages"), orderBy("createdAt", "asc"));
     msgUnsub = onSnapshot(q, (snap) => {
       state.messages = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      if (state.optimisticPrompt && state.messages.some((m) => m.role === "user" && m.content === state.optimisticPrompt)) {
+        state.optimisticPrompt = null;
+      }
       renderScreenBody();
     });
   }
@@ -482,11 +538,16 @@ async function sendChatPrompt(text) {
     return;
   }
 
+  // Capture sanitized history BEFORE writing the new user turn to Firestore!
+  const priorHistory = buildSanitizedGeminiHistory(state.messages);
+  const priorCount = state.messages.length;
+
   const attachedImg = state.attachedImage;
   const attachedFile = state.attachedFile;
   state.attachedImage = null;
   state.attachedFile = null;
   state.isSending = true;
+  state.optimisticPrompt = prompt;
   state.streamingText = "";
   renderScreenBody();
 
@@ -521,11 +582,6 @@ async function sendChatPrompt(text) {
       createdAt: serverTimestamp(),
     });
 
-    const history = state.messages.slice(-14).map((m) => ({
-      role: m.role === "model" ? "model" : "user",
-      parts: [{ text: m.content || "" }],
-    }));
-
     const parts = [];
     if (attachedImg) {
       parts.push({ inlineData: { data: attachedImg.base64, mimeType: "image/jpeg" } });
@@ -538,7 +594,7 @@ async function sendChatPrompt(text) {
         systemInstruction:
           "You are Rayanexo AI, an expert multilingual assistant supporting English, Kurdish, and Arabic. Reply cleanly in Markdown matching the user's language and present yourself as Rayanexo.",
       });
-      const chat = model.startChat({ history });
+      const chat = model.startChat({ history: priorHistory });
       const stream = await chat.sendMessageStream(parts);
       let reply = "";
       for await (const chunk of stream.stream) {
@@ -571,7 +627,7 @@ async function sendChatPrompt(text) {
       });
       await updateDoc(doc(state.db, "users", state.user.uid, "chats", chatId), {
         lastMessagePreview: reply.slice(0, 140),
-        messageCount: (state.messages.length || 0) + 2,
+        messageCount: priorCount + 2,
         updatedAt: serverTimestamp(),
       });
       if (isFirstTurn) {
@@ -581,6 +637,7 @@ async function sendChatPrompt(text) {
   } catch (err) {
     showToast(err?.message || "Failed to send message");
   } finally {
+    state.optimisticPrompt = null;
     state.streamingText = null;
     state.isSending = false;
     renderScreenBody();
@@ -595,6 +652,7 @@ async function generateImageWeb(prompt) {
     return;
   }
   state.imageState.loading = true;
+  state.imageState.pending = clean;
   renderScreenBody();
   try {
     await consumeCredit("image", 1);
@@ -635,6 +693,7 @@ async function generateImageWeb(prompt) {
   } catch (e) {
     showToast(e?.message || "Image generation failed");
   } finally {
+    state.imageState.pending = null;
     state.imageState.loading = false;
     renderScreenBody();
   }
@@ -648,6 +707,7 @@ async function generateVideoWeb(prompt) {
     return;
   }
   state.videoState.loading = true;
+  state.videoState.pending = clean;
   renderScreenBody();
   try {
     const cost = videoCostFor(state.videoState.duration);
@@ -708,6 +768,7 @@ async function generateVideoWeb(prompt) {
   } catch (e) {
     showToast(e?.message || "Video generation failed");
   } finally {
+    state.videoState.pending = null;
     state.videoState.loading = false;
     renderScreenBody();
   }
@@ -771,20 +832,20 @@ function renderSidebar() {
   if (!navEl) return;
 
   const navItems = [
-    { id: "NEW_CHAT", label: s.newChat, active: state.section === "ASK" && !state.selectedChatId },
-    { id: "LIBRARY", label: s.tabLibrary, active: state.section === "LIBRARY" },
-    { id: "IMAGES", label: s.tabImage, active: state.section === "IMAGES" },
-    { id: "VIDEOS", label: s.tabVideo, active: state.section === "VIDEOS" },
-    { id: "WEBSITE", label: s.tabWeb, active: state.section === "WEBSITE" },
-    { id: "UPGRADE", label: s.upgradePageTitle, active: state.section === "UPGRADE" },
+    { id: "NEW_CHAT", icon: ICONS.sparkle, label: s.newChat, active: state.section === "ASK" && !state.selectedChatId },
+    { id: "LIBRARY", icon: ICONS.library, label: s.tabLibrary, active: state.section === "LIBRARY" },
+    { id: "IMAGES", icon: ICONS.image, label: s.tabImage, active: state.section === "IMAGES" },
+    { id: "VIDEOS", icon: ICONS.video, label: s.tabVideo, active: state.section === "VIDEOS" },
+    { id: "WEBSITE", icon: ICONS.globe, label: s.tabWeb, active: state.section === "WEBSITE" },
+    { id: "UPGRADE", icon: ICONS.crown, label: s.upgradePageTitle, active: state.section === "UPGRADE" },
   ];
   if (state.isAdmin) {
-    navItems.push({ id: "ADMIN", label: s.adminPanelTitle, active: state.section === "ADMIN" });
+    navItems.push({ id: "ADMIN", icon: ICONS.shield, label: s.adminPanelTitle, active: state.section === "ADMIN" });
   }
 
   navEl.innerHTML = navItems
     .map(
-      (item) => `<button class="nav-row ${item.active ? "active" : ""}" data-nav="${item.id}">${escapeHtml(item.label)}</button>`
+      (item) => `<button class="nav-row ${item.active ? "active" : ""}" data-nav="${item.id}">${item.icon}<span>${escapeHtml(item.label)}</span></button>`
     )
     .join("");
 
@@ -813,8 +874,10 @@ function renderSidebar() {
       (c) => `
       <div class="chat-item ${state.section === "ASK" && state.selectedChatId === c.id ? "active" : ""}" data-chat="${c.id}">
         <span class="chat-item-title">${escapeHtml(c.title || "Chat")}</span>
-        <button class="icon-btn" data-ren-chat="${c.id}" title="${escapeHtml(s.renameChat)}" style="width:26px;height:26px;font-size:0.78rem">✎</button>
-        <button class="icon-btn" data-del-chat="${c.id}" title="${escapeHtml(s.deleteChat)}" style="width:26px;height:26px;">×</button>
+        <div class="chat-item-actions">
+          <button class="icon-btn" data-ren-chat="${c.id}" title="${escapeHtml(s.renameChat)}" style="width:28px;height:28px">${ICONS.edit}</button>
+          <button class="icon-btn" data-del-chat="${c.id}" title="${escapeHtml(s.deleteChat)}" style="width:28px;height:28px">${ICONS.trash}</button>
+        </div>
       </div>`
     )
     .join("");
@@ -868,6 +931,7 @@ function renderTopbar() {
   const topbar = document.getElementById("topbar");
   const isAsk = state.section === "ASK";
   const usage = usageForToday();
+  const activeModel = MODEL_OPTIONS.find((m) => m.id === state.selectedModel) || MODEL_OPTIONS[0];
   const pageTitles = {
     IMAGES: s.tabImage,
     VIDEOS: s.tabVideo,
@@ -886,27 +950,46 @@ function renderTopbar() {
 
   topbar.innerHTML = `
     <div class="topbar-left">
-      <button id="topMenuBtn" class="circle-surface-btn mobile-menu-btn" aria-label="Menu">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 9h16M4 15h16"/></svg>
-      </button>
+      <button id="topMenuBtn" class="circle-surface-btn mobile-menu-btn" aria-label="Menu">${ICONS.menu}</button>
       ${
         isAsk
-          ? `<select id="modelSelect" class="mode-select-btn" aria-label="Chat Mode">
-              ${MODEL_OPTIONS.map((m) => `<option value="${m.id}" ${m.id === state.selectedModel ? "selected" : ""}>${escapeHtml(m.label)}</option>`).join("")}
-             </select>`
-          : `<strong style="font-size:1.15rem">${escapeHtml(pageTitles[state.section] || s.brandName)}</strong>`
+          ? `<div class="model-picker-wrap">
+              <button id="modelPickerBtn" class="mode-select-btn" aria-expanded="${state.modelMenuOpen}">
+                <span>${escapeHtml(activeModel.label)}</span>
+                ${ICONS.chevronDown}
+              </button>
+              ${
+                state.modelMenuOpen
+                  ? `<div class="model-dropdown" id="modelDropdownMenu">
+                      ${MODEL_OPTIONS.map(
+                        (m) => `
+                        <button class="model-option-btn ${m.id === state.selectedModel ? "selected" : ""}" data-pick-model="${m.id}">
+                          <div>
+                            <div class="model-option-title">${escapeHtml(m.label)}</div>
+                            <div class="model-option-sub">${escapeHtml(m.tag)}</div>
+                          </div>
+                          ${m.id === state.selectedModel ? `<span style="color:var(--primary)">${ICONS.check}</span>` : ""}
+                        </button>`
+                      ).join("")}
+                    </div>`
+                  : ""
+              }
+            </div>`
+          : `<strong style="font-size:1.1rem;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(pageTitles[state.section] || s.brandName)}</strong>`
       }
     </div>
     <div class="topbar-right">
-      ${!state.firebaseReady ? `<button id="topFirebaseSetupBtn" class="tinted-btn">Firebase Setup</button>` : ""}
+      ${!state.firebaseReady ? `<button id="topFirebaseSetupBtn" class="tinted-btn">Firebase</button>` : ""}
       ${creditChip}
-      ${isAsk ? `<button id="topNewChatBtn" class="circle-surface-btn" title="${escapeHtml(s.newChat)}">+</button>` : ""}
+      ${isAsk ? `<button id="topNewChatBtn" class="circle-surface-btn" title="${escapeHtml(s.newChat)}" aria-label="${escapeHtml(s.newChat)}">${ICONS.plus}</button>` : ""}
       <button id="topUpgradeBtn" class="upgrade-pill">${escapeHtml(s.upgradeBadge)}</button>
-      <button id="topAvatarBtn" class="circle-surface-btn" title="${escapeHtml(s.settingsTitle)}">
+      <button id="topAvatarBtn" class="circle-surface-btn" title="${escapeHtml(s.settingsTitle)}" aria-label="${escapeHtml(s.settingsTitle)}">
         ${
           state.user?.photoURL
-            ? `<img src="${escapeHtml(state.user.photoURL)}" style="width:100%;height:100%;border-radius:999px;object-fit:cover" alt="Profile"/>`
-            : `<span>${escapeHtml((state.userProfile?.name?.[0] || "👤").toUpperCase())}</span>`
+            ? `<img src="${escapeHtml(state.user.photoURL)}" style="width:100%;height:100%;object-fit:cover" alt="Profile"/>`
+            : state.userProfile?.name
+              ? `<span style="font-weight:700">${escapeHtml(state.userProfile.name[0].toUpperCase())}</span>`
+              : ICONS.user
         }
       </button>
     </div>
@@ -921,17 +1004,33 @@ function renderTopbar() {
     if (state.user) openSettingsModal();
     else requireSignedIn(() => openSettingsModal());
   };
-  const newChatBtn = document.getElementById("topNewChatBtn");
-  if (newChatBtn) newChatBtn.onclick = () => selectChatSession(null);
-  const setupBtn = document.getElementById("topFirebaseSetupBtn");
-  if (setupBtn) setupBtn.onclick = openFirebaseSetupModal;
-  const modelSel = document.getElementById("modelSelect");
-  if (modelSel) {
-    modelSel.onchange = (e) => {
-      state.selectedModel = e.target.value;
+  document.getElementById("topNewChatBtn")?.addEventListener("click", () => selectChatSession(null));
+  document.getElementById("topFirebaseSetupBtn")?.addEventListener("click", openFirebaseSetupModal);
+
+  const pickerBtn = document.getElementById("modelPickerBtn");
+  if (pickerBtn) {
+    pickerBtn.onclick = (e) => {
+      e.stopPropagation();
+      state.modelMenuOpen = !state.modelMenuOpen;
+      renderTopbar();
     };
   }
+  document.querySelectorAll("[data-pick-model]").forEach((btn) => {
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      state.selectedModel = btn.getAttribute("data-pick-model");
+      state.modelMenuOpen = false;
+      renderTopbar();
+    };
+  });
 }
+
+document.addEventListener("click", () => {
+  if (state.modelMenuOpen) {
+    state.modelMenuOpen = false;
+    renderTopbar();
+  }
+});
 
 function renderScreenBody() {
   const s = t();
@@ -942,7 +1041,8 @@ function renderScreenBody() {
   if (state.section === "ASK") {
     composer.classList.remove("hidden");
     renderAskComposer();
-    if (!state.messages.length && state.streamingText === null) {
+    const hasMessages = state.messages.length > 0 || state.optimisticPrompt || state.streamingText !== null;
+    if (!hasMessages) {
       const first = (state.userProfile?.name || state.user?.displayName || "").split(" ")[0];
       const greeting = state.user && first ? s.greetingWithName.replace("%s", first) : s.greetingGuest;
       body.innerHTML = `
@@ -953,7 +1053,10 @@ function renderScreenBody() {
           </div>
           <div class="suggestion-list">
             ${[s.samplePrompt1, s.samplePrompt2, s.samplePrompt3]
-              .map((p) => `<button class="suggestion-row" data-suggest="${escapeHtml(p)}">✦ <span>${escapeHtml(p)}</span></button>`)
+              .map(
+                (p) =>
+                  `<button class="suggestion-row" data-suggest="${escapeHtml(p)}"><span class="suggestion-icon">${ICONS.sparkle}</span><span>${escapeHtml(p)}</span></button>`
+              )
               .join("")}
           </div>
         </div>
@@ -969,18 +1072,54 @@ function renderScreenBody() {
         };
       });
     } else {
+      const showOpt =
+        state.optimisticPrompt &&
+        !state.messages.some((m) => m.role === "user" && m.content === state.optimisticPrompt);
+
       body.innerHTML = `
         <div class="chat-messages" id="chatMessagesScroll">
           ${state.messages
-            .map((m) =>
+            .map((m, idx) =>
               m.role === "user"
                 ? `<div class="bubble-user-row"><div class="bubble-user">${escapeHtml(m.content)}</div></div>`
-                : `<div class="bubble-model">${renderMarkdown(m.content)}</div>`
+                : `<div class="bubble-model-wrap">
+                    <div class="model-avatar-badge"><img src="./logo.svg" alt="Rayanexo"/></div>
+                    <div class="bubble-model-col">
+                      <div class="bubble-model">${renderMarkdown(m.content)}</div>
+                      <div class="bubble-actions">
+                        <button class="mini-action-btn" data-copy-msg="${idx}">${ICONS.copy}<span>${escapeHtml(s.copyCode)}</span></button>
+                      </div>
+                    </div>
+                  </div>`
             )
             .join("")}
-          ${state.streamingText !== null ? `<div class="bubble-model">${state.streamingText ? renderMarkdown(state.streamingText) : "..."}</div>` : ""}
+          ${showOpt ? `<div class="bubble-user-row"><div class="bubble-user">${escapeHtml(state.optimisticPrompt)}</div></div>` : ""}
+          ${
+            state.streamingText !== null
+              ? `<div class="bubble-model-wrap">
+                  <div class="model-avatar-badge"><img src="./logo.svg" alt="Rayanexo"/></div>
+                  <div class="bubble-model-col">
+                    <div class="bubble-model">${
+                      state.streamingText
+                        ? renderMarkdown(state.streamingText)
+                        : `<div class="typing-dots"><span></span><span></span><span></span></div>`
+                    }</div>
+                  </div>
+                </div>`
+              : ""
+          }
         </div>
       `;
+      body.querySelectorAll("[data-copy-msg]").forEach((btn) => {
+        btn.onclick = () => {
+          const idx = Number(btn.getAttribute("data-copy-msg"));
+          const msg = state.messages[idx];
+          if (msg) {
+            navigator.clipboard?.writeText(msg.content || "");
+            showToast(s.copied);
+          }
+        };
+      });
       const scroller = document.getElementById("chatMessagesScroll");
       if (scroller) scroller.scrollTop = scroller.scrollHeight;
     }
@@ -1017,23 +1156,23 @@ function renderAskComposer() {
   const c = document.getElementById("composerContainer");
   const chipHtml = `
     <div class="chips-strip">
-      ${state.attachedImage ? `<span class="pill-chip selected">🖼 <button id="clearImgAtt">×</button></span>` : ""}
-      ${state.attachedFile ? `<span class="pill-chip selected">📄 ${escapeHtml(state.attachedFile.name)} <button id="clearFileAtt">×</button></span>` : ""}
+      ${state.attachedImage ? `<span class="pill-chip selected">${ICONS.image}<span>${escapeHtml(s.attachPhoto)}</span><button id="clearImgAtt" style="display:inline-flex">${ICONS.close}</button></span>` : ""}
+      ${state.attachedFile ? `<span class="pill-chip selected">${ICONS.paperclip}<span>${escapeHtml(state.attachedFile.name)}</span><button id="clearFileAtt" style="display:inline-flex">${ICONS.close}</button></span>` : ""}
     </div>
   `;
   c.innerHTML = `
     ${state.attachedImage || state.attachedFile ? chipHtml : ""}
     <div class="composer-pill">
       <label class="icon-btn" title="${escapeHtml(s.attachPhoto)}" style="cursor:pointer">
-        🖼
+        ${ICONS.image}
         <input type="file" accept="image/*" id="askAttachImg" class="hidden"/>
       </label>
       <label class="icon-btn" title="${escapeHtml(s.attachFile)}" style="cursor:pointer">
-        📎
+        ${ICONS.paperclip}
         <input type="file" accept=".txt,.md,.json,.csv,.html,.kt,.js,.py" id="askAttachFile" class="hidden"/>
       </label>
       <input id="askPromptInput" class="composer-input" type="text" placeholder="${escapeHtml(s.askPlaceholder)}" />
-      <button id="askSendBtn" class="send-circle" aria-label="Send">↑</button>
+      <button id="askSendBtn" class="send-circle" aria-label="Send">${ICONS.arrowUp}</button>
     </div>
   `;
   document.getElementById("clearImgAtt")?.addEventListener("click", () => {
@@ -1062,11 +1201,11 @@ function renderAskComposer() {
   const inp = document.getElementById("askPromptInput");
   const btn = document.getElementById("askSendBtn");
   inp.oninput = () => {
-    btn.classList.toggle("ready", inp.value.trim().length > 0);
+    btn.classList.toggle("ready", inp.value.trim().length > 0 && !state.isSending);
   };
   const submit = () => {
     const txt = inp.value.trim();
-    if (!txt) return;
+    if (!txt || state.isSending) return;
     requireSignedIn(() => {
       inp.value = "";
       btn.classList.remove("ready");
@@ -1088,31 +1227,47 @@ function renderImagesSection(body) {
   const styles = ["Photorealistic", "Digital Art", "Minimal 3D", "Anime", "Oil Painting", "Cyberpunk"];
 
   body.innerHTML = `
-    <div class="center-column">
-      <div class="chips-strip">
-        ${ratios.map((r) => `<button class="pill-chip ${state.imageState.ratio === r ? "selected" : ""}" data-iratio="${r}">${r}</button>`).join("")}
-        ${styles.map((st) => `<button class="pill-chip ${state.imageState.style === st ? "selected" : ""}" data-istyle="${escapeHtml(st)}">${escapeHtml(st)}</button>`).join("")}
+    <div style="flex:1;display:flex;flex-direction:column;min-height:0">
+      <div class="screen-body">
+        <div class="center-column">
+          ${
+            state.imageState.items.length === 0 && !state.imageState.pending
+              ? `<div class="apple-card" style="text-align:center;padding:24px 18px">
+                  <div style="color:var(--primary);display:inline-flex;justify-content:center">${ICONS.image}</div>
+                  <h3>${escapeHtml(s.tabImage)}</h3>
+                  <p style="color:var(--text-muted);font-size:0.9rem">${escapeHtml(s.imagePromptHint)}</p>
+                </div>`
+              : state.imageState.items
+                  .map(
+                    (item) => `
+                    <div class="bubble-user-row"><div class="bubble-user">${escapeHtml(item.prompt)}</div></div>
+                    <div class="apple-card">
+                      <div class="row-between">
+                        <span class="pill-chip">${escapeHtml(item.ratio)} • ${escapeHtml(item.style)}</span>
+                        <a class="tinted-btn" href="${item.dataUrl}" download="rayanexo-${item.id}.png">${ICONS.download}<span>${escapeHtml(s.downloadPng)}</span></a>
+                      </div>
+                      <img class="media-preview" src="${item.dataUrl}" alt="${escapeHtml(item.prompt)}" style="max-height:480px;object-fit:contain"/>
+                    </div>`
+                  )
+                  .join("")
+          }
+          ${
+            state.imageState.pending
+              ? `<div class="bubble-user-row"><div class="bubble-user">${escapeHtml(state.imageState.pending)}</div></div>
+                 <div class="apple-card"><div class="typing-dots"><span></span><span></span><span></span></div></div>`
+              : ""
+          }
+        </div>
       </div>
-
-      ${state.imageState.items
-        .map(
-          (item) => `
-          <div class="apple-card">
-            <div class="row-between">
-              <strong>${escapeHtml(item.prompt)}</strong>
-              <span class="pill-chip">${escapeHtml(item.ratio)} • ${escapeHtml(item.style)}</span>
-            </div>
-            <img class="media-preview" src="${item.dataUrl}" alt="${escapeHtml(item.prompt)}" style="max-height:480px;object-fit:contain"/>
-            <a class="tinted-btn" href="${item.dataUrl}" download="rayanexo-${item.id}.png">${escapeHtml(s.downloadPng)}</a>
-          </div>`
-        )
-        .join("")}
-
-      <div class="apple-card">
-        <textarea id="imgPromptInput" class="field-input" rows="3" placeholder="${escapeHtml(s.imagePromptHint)}"></textarea>
-        <button id="imgGenBtn" class="primary-btn" ${state.imageState.loading ? "disabled" : ""}>
-          ${state.imageState.loading ? escapeHtml(s.generatingLabel) : escapeHtml(s.tabImage)}
-        </button>
+      <div class="composer-wrap">
+        <div class="chips-strip">
+          ${ratios.map((r) => `<button class="pill-chip ${state.imageState.ratio === r ? "selected" : ""}" data-iratio="${r}">${r}</button>`).join("")}
+          ${styles.map((st) => `<button class="pill-chip ${state.imageState.style === st ? "selected" : ""}" data-istyle="${escapeHtml(st)}">${escapeHtml(st)}</button>`).join("")}
+        </div>
+        <div class="composer-pill">
+          <input id="imgPromptInput" class="composer-input" type="text" placeholder="${escapeHtml(s.imagePromptHint)}" />
+          <button id="imgGenBtn" class="send-circle" ${state.imageState.loading ? "disabled" : ""}>${ICONS.arrowUp}</button>
+        </div>
       </div>
     </div>
   `;
@@ -1129,9 +1284,20 @@ function renderImagesSection(body) {
       renderScreenBody();
     };
   });
-  document.getElementById("imgGenBtn").onclick = () => {
-    const val = document.getElementById("imgPromptInput").value;
+  const inp = document.getElementById("imgPromptInput");
+  const btn = document.getElementById("imgGenBtn");
+  inp.oninput = () => btn.classList.toggle("ready", inp.value.trim().length > 0 && !state.imageState.loading);
+  const submit = () => {
+    const val = inp.value.trim();
+    if (!val || state.imageState.loading) return;
     requireSignedIn(() => generateImageWeb(val));
+  };
+  btn.onclick = submit;
+  inp.onkeydown = (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      submit();
+    }
   };
 }
 
@@ -1142,44 +1308,61 @@ function renderVideosSection(body) {
   const styles = ["Cinematic", "Anime", "3D Render", "Documentary"];
 
   body.innerHTML = `
-    <div class="center-column">
-      <div class="apple-card" style="background:var(--secondary-container)">
-        <strong style="font-size:0.9rem">${escapeHtml(s.storyboardCostNote)}</strong>
-      </div>
-      <div class="chips-strip">
-        ${durations.map((d) => `<button class="pill-chip ${state.videoState.duration === d ? "selected" : ""}" data-vdur="${d}">${d} • ${videoCostFor(d)}cr</button>`).join("")}
-        ${ratios.map((r) => `<button class="pill-chip ${state.videoState.ratio === r ? "selected" : ""}" data-vratio="${r}">${r}</button>`).join("")}
-        ${styles.map((st) => `<button class="pill-chip ${state.videoState.style === st ? "selected" : ""}" data-vstyle="${escapeHtml(st)}">${escapeHtml(st)}</button>`).join("")}
-      </div>
-
-      ${state.videoState.items
-        .map(
-          (item) => `
-          <div class="apple-card">
-            <strong>${escapeHtml(item.plan.title || item.prompt)}</strong>
-            <div style="color:var(--primary);font-size:0.86rem">720p HD • ${escapeHtml(item.duration)} • ${escapeHtml(item.ratio)} • ${escapeHtml(item.plan.visualMood || item.style)}</div>
-            ${item.keyframeUrl ? `<img class="media-preview" src="${item.keyframeUrl}" alt="Keyframe"/>` : ""}
-            <div style="background:var(--surface-variant);padding:12px;border-radius:14px;font-size:0.9rem">${escapeHtml(item.plan.veoPrompt || "")}</div>
-            <button class="tinted-btn" data-copy-veo="${item.id}">${escapeHtml(s.copyPromptLabel)}</button>
-            ${(item.plan.scenes || [])
-              .map(
-                (sc, idx) => `
-                <div style="background:var(--surface-variant);padding:10px;border-radius:12px;font-size:0.88rem">
-                  <strong style="color:var(--primary)">Scene ${idx + 1} (${escapeHtml(sc.timeRange)})</strong>
-                  <div>${escapeHtml(sc.visualDescription)}</div>
-                  <div style="color:var(--text-muted);font-size:0.82rem">${escapeHtml(sc.cameraMovement)} • ${escapeHtml(sc.audioCue)}</div>
+    <div style="flex:1;display:flex;flex-direction:column;min-height:0">
+      <div class="screen-body">
+        <div class="center-column">
+          <div class="apple-card" style="background:var(--secondary-container);padding:12px 15px">
+            <strong style="font-size:0.86rem">${escapeHtml(s.storyboardCostNote)}</strong>
+          </div>
+          ${
+            state.videoState.items.length === 0 && !state.videoState.pending
+              ? `<div class="apple-card" style="text-align:center;padding:24px 18px">
+                  <div style="color:var(--primary);display:inline-flex;justify-content:center">${ICONS.video}</div>
+                  <h3>${escapeHtml(s.tabVideo)}</h3>
+                  <p style="color:var(--text-muted);font-size:0.9rem">${escapeHtml(s.videoPromptHint)}</p>
                 </div>`
-              )
-              .join("")}
-          </div>`
-        )
-        .join("")}
-
-      <div class="apple-card">
-        <textarea id="vidPromptInput" class="field-input" rows="3" placeholder="${escapeHtml(s.videoPromptHint)}"></textarea>
-        <button id="vidGenBtn" class="primary-btn" ${state.videoState.loading ? "disabled" : ""}>
-          ${state.videoState.loading ? escapeHtml(s.generatingLabel) : escapeHtml(s.tabVideo)}
-        </button>
+              : state.videoState.items
+                  .map(
+                    (item) => `
+                    <div class="bubble-user-row"><div class="bubble-user">${escapeHtml(item.prompt)}</div></div>
+                    <div class="apple-card">
+                      <strong>${escapeHtml(item.plan.title || item.prompt)}</strong>
+                      <div style="color:var(--primary);font-size:0.84rem">720p HD • ${escapeHtml(item.duration)} • ${escapeHtml(item.ratio)} • ${escapeHtml(item.plan.visualMood || item.style)}</div>
+                      ${item.keyframeUrl ? `<img class="media-preview" src="${item.keyframeUrl}" alt="Keyframe"/>` : ""}
+                      <div style="background:var(--surface-variant);padding:12px;border-radius:14px;font-size:0.88rem">${escapeHtml(item.plan.veoPrompt || "")}</div>
+                      <button class="tinted-btn" data-copy-veo="${item.id}">${ICONS.copy}<span>${escapeHtml(s.copyPromptLabel)}</span></button>
+                      ${(item.plan.scenes || [])
+                        .map(
+                          (sc, idx) => `
+                          <div style="background:var(--surface-variant);padding:10px 12px;border-radius:12px;font-size:0.86rem">
+                            <strong style="color:var(--primary)">Scene ${idx + 1} (${escapeHtml(sc.timeRange)})</strong>
+                            <div>${escapeHtml(sc.visualDescription)}</div>
+                            <div style="color:var(--text-muted);font-size:0.8rem">${escapeHtml(sc.cameraMovement)} • ${escapeHtml(sc.audioCue)}</div>
+                          </div>`
+                        )
+                        .join("")}
+                    </div>`
+                  )
+                  .join("")
+          }
+          ${
+            state.videoState.pending
+              ? `<div class="bubble-user-row"><div class="bubble-user">${escapeHtml(state.videoState.pending)}</div></div>
+                 <div class="apple-card"><div class="typing-dots"><span></span><span></span><span></span></div></div>`
+              : ""
+          }
+        </div>
+      </div>
+      <div class="composer-wrap">
+        <div class="chips-strip">
+          ${durations.map((d) => `<button class="pill-chip ${state.videoState.duration === d ? "selected" : ""}" data-vdur="${d}">${d} • ${videoCostFor(d)}cr</button>`).join("")}
+          ${ratios.map((r) => `<button class="pill-chip ${state.videoState.ratio === r ? "selected" : ""}" data-vratio="${r}">${r}</button>`).join("")}
+          ${styles.map((st) => `<button class="pill-chip ${state.videoState.style === st ? "selected" : ""}" data-vstyle="${escapeHtml(st)}">${escapeHtml(st)}</button>`).join("")}
+        </div>
+        <div class="composer-pill">
+          <input id="vidPromptInput" class="composer-input" type="text" placeholder="${escapeHtml(s.videoPromptHint)}" />
+          <button id="vidGenBtn" class="send-circle" ${state.videoState.loading ? "disabled" : ""}>${ICONS.arrowUp}</button>
+        </div>
       </div>
     </div>
   `;
@@ -1211,9 +1394,20 @@ function renderVideosSection(body) {
       }
     };
   });
-  document.getElementById("vidGenBtn").onclick = () => {
-    const val = document.getElementById("vidPromptInput").value;
+  const inp = document.getElementById("vidPromptInput");
+  const btn = document.getElementById("vidGenBtn");
+  inp.oninput = () => btn.classList.toggle("ready", inp.value.trim().length > 0 && !state.videoState.loading);
+  const submit = () => {
+    const val = inp.value.trim();
+    if (!val || state.videoState.loading) return;
     requireSignedIn(() => generateVideoWeb(val));
+  };
+  btn.onclick = submit;
+  inp.onkeydown = (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      submit();
+    }
   };
 }
 
@@ -1221,37 +1415,49 @@ function renderWebsiteSection(body) {
   const s = t();
   const isMobileVp = state.webState.viewport === "mobile";
   body.innerHTML = `
-    <div class="center-column" style="max-width:960px">
-      <div class="apple-card">
-        <div class="row-between" style="flex-wrap:wrap">
-          <div class="row-gap">
-            <button class="pill-chip ${state.webState.mode === "preview" ? "selected" : ""}" id="webModePreview">${escapeHtml(s.previewMode)}</button>
-            <button class="pill-chip ${state.webState.mode === "code" ? "selected" : ""}" id="webModeCode">${escapeHtml(s.codeMode)}</button>
+    <div style="flex:1;display:flex;flex-direction:column;min-height:0">
+      <div class="screen-body">
+        <div class="center-column" style="max-width:960px">
+          <div class="apple-card">
+            <div class="row-between" style="flex-wrap:wrap">
+              <div class="row-gap">
+                <button class="pill-chip ${state.webState.mode === "preview" ? "selected" : ""}" id="webModePreview">${escapeHtml(s.previewMode)}</button>
+                <button class="pill-chip ${state.webState.mode === "code" ? "selected" : ""}" id="webModeCode">${escapeHtml(s.codeMode)}</button>
+                ${
+                  state.webState.mode === "preview"
+                    ? `<button class="pill-chip" id="webVpToggle">${escapeHtml(isMobileVp ? s.mobileView : s.desktopView)}</button>`
+                    : ""
+                }
+              </div>
+              ${
+                state.webState.html
+                  ? `<div class="row-gap" style="flex-wrap:wrap">
+                      <button class="tinted-btn" id="webOpenTabBtn">${ICONS.external}</button>
+                      <button class="tinted-btn" id="webCopyBtn">${ICONS.copy}<span>${escapeHtml(s.copyCode)}</span></button>
+                      <button class="tinted-btn" id="webDownloadBtn">${ICONS.download}<span>${escapeHtml(s.downloadHtml)}</span></button>
+                      <button class="tinted-btn" id="webSaveLibBtn">${escapeHtml(s.saveToLibrary)}</button>
+                     </div>`
+                  : ""
+              }
+            </div>
             ${
-              state.webState.mode === "preview"
-                ? `<button class="pill-chip" id="webVpToggle">${escapeHtml(isMobileVp ? s.mobileView : s.desktopView)}</button>`
-                : ""
+              state.webState.html
+                ? state.webState.mode === "preview"
+                  ? `<iframe class="iframe-preview" style="max-width:${isMobileVp ? "420px" : "100%"};align-self:center" sandbox="allow-scripts" id="webIframe"></iframe>`
+                  : `<pre style="max-height:50vh;overflow:auto;padding:12px;background:var(--bg);border-radius:14px;direction:ltr;text-align:left"><code>${escapeHtml(state.webState.html)}</code></pre>`
+                : `<div style="text-align:center;padding:28px 12px;color:var(--text-muted)">
+                    <div style="color:var(--primary);margin-bottom:8px">${ICONS.globe}</div>
+                    <p>${escapeHtml(s.webPromptHint)}</p>
+                   </div>`
             }
           </div>
-          ${
-            state.webState.html
-              ? `<div class="row-gap" style="flex-wrap:wrap">
-                  <button class="tinted-btn" id="webCopyBtn">${escapeHtml(s.copyCode)}</button>
-                  <button class="tinted-btn" id="webDownloadBtn">${escapeHtml(s.downloadHtml)}</button>
-                  <button class="tinted-btn" id="webSaveLibBtn">${escapeHtml(s.saveToLibrary)}</button>
-                 </div>`
-              : ""
-          }
         </div>
-        ${
-          state.webState.html
-            ? state.webState.mode === "preview"
-              ? `<iframe class="iframe-preview" style="max-width:${isMobileVp ? "420px" : "100%"};align-self:center" sandbox="allow-scripts" id="webIframe"></iframe>`
-              : `<pre style="max-height:50vh;overflow:auto;padding:12px;background:var(--bg);border-radius:14px"><code>${escapeHtml(state.webState.html)}</code></pre>`
-            : `<p style="color:var(--text-muted)">${escapeHtml(s.webPromptHint)}</p>`
-        }
-        <textarea id="webPromptInput" class="field-input" rows="2" placeholder="${escapeHtml(s.webPromptHint)}"></textarea>
-        <button id="webGenerateBtn" class="primary-btn" ${state.webState.loading ? "disabled" : ""}>${state.webState.loading ? escapeHtml(s.generatingLabel) : escapeHtml(s.tabWeb)}</button>
+      </div>
+      <div class="composer-wrap">
+        <div class="composer-pill">
+          <input id="webPromptInput" class="composer-input" type="text" placeholder="${escapeHtml(s.webPromptHint)}" />
+          <button id="webGenerateBtn" class="send-circle" ${state.webState.loading ? "disabled" : ""}>${ICONS.arrowUp}</button>
+        </div>
       </div>
     </div>
   `;
@@ -1270,14 +1476,14 @@ function renderWebsiteSection(body) {
     state.webState.viewport = isMobileVp ? "desktop" : "mobile";
     renderScreenBody();
   });
+  document.getElementById("webOpenTabBtn")?.addEventListener("click", () => {
+    const blob = new Blob([state.webState.html], { type: "text/html" });
+    window.open(URL.createObjectURL(blob), "_blank", "noopener");
+  });
   document.getElementById("webCopyBtn")?.addEventListener("click", () => {
     navigator.clipboard?.writeText(state.webState.html);
     showToast(s.copied);
   });
-  document.getElementById("webGenerateBtn").onclick = () => {
-    const p = document.getElementById("webPromptInput").value;
-    requireSignedIn(() => generateWebsite(p, Boolean(state.webState.html)));
-  };
   document.getElementById("webDownloadBtn")?.addEventListener("click", () => {
     const blob = new Blob([state.webState.html], { type: "text/html" });
     const a = document.createElement("a");
@@ -1299,6 +1505,22 @@ function renderWebsiteSection(body) {
       showToast(s.savedToLibrary);
     });
   });
+
+  const inp = document.getElementById("webPromptInput");
+  const btn = document.getElementById("webGenerateBtn");
+  inp.oninput = () => btn.classList.toggle("ready", inp.value.trim().length > 0 && !state.webState.loading);
+  const submit = () => {
+    const p = inp.value.trim();
+    if (!p || state.webState.loading) return;
+    requireSignedIn(() => generateWebsite(p, Boolean(state.webState.html)));
+  };
+  btn.onclick = submit;
+  inp.onkeydown = (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      submit();
+    }
+  };
 }
 
 function renderLibrarySection(body) {
@@ -1338,7 +1560,7 @@ function renderLibrarySection(body) {
                 <p style="color:var(--text-muted);font-size:0.9rem">${escapeHtml(item.prompt)}</p>
                 <div class="row-gap">
                   ${item.kind === "website" ? `<button class="tinted-btn" data-open-web="${item.id}">${escapeHtml(s.previewMode)}</button>` : ""}
-                  <button class="tinted-btn danger-btn" data-del-creation="${item.id}">${escapeHtml(s.deleteChat)}</button>
+                  <button class="tinted-btn danger-btn" data-del-creation="${item.id}">${ICONS.trash}<span>${escapeHtml(s.deleteChat)}</span></button>
                 </div>
               </div>`
               )
@@ -1404,10 +1626,10 @@ function renderUpgradeSection(body) {
                 <span class="pill-chip" style="color:var(--primary)">${formatIqd(iqd)} ${escapeHtml(s.iqdCurrency)}</span>
               </div>
               <div class="divider"></div>
-              <div style="font-size:0.93rem;display:grid;gap:6px">
-                <div>✓ ${spec.chatLimit} ${escapeHtml(s.chatCreditsLabel)}</div>
-                <div>✓ ${spec.imageLimit} ${escapeHtml(s.imageCreditsLabel)}</div>
-                <div>✓ ${spec.videoLimit} ${escapeHtml(s.videoCreditsLabel)}</div>
+              <div style="font-size:0.92rem;display:grid;gap:7px">
+                <div class="row-gap"><span style="color:var(--primary);display:inline-flex">${ICONS.check}</span><span>${spec.chatLimit} ${escapeHtml(s.chatCreditsLabel)}</span></div>
+                <div class="row-gap"><span style="color:var(--primary);display:inline-flex">${ICONS.check}</span><span>${spec.imageLimit} ${escapeHtml(s.imageCreditsLabel)}</span></div>
+                <div class="row-gap"><span style="color:var(--primary);display:inline-flex">${ICONS.check}</span><span>${spec.videoLimit} ${escapeHtml(s.videoCreditsLabel)}</span></div>
               </div>
               ${
                 c.wire !== "free" && !isCurrent
@@ -1693,7 +1915,7 @@ function openCheckoutModal(planWire) {
             <h3>${escapeHtml(planLabel)}</h3>
             <strong style="color:var(--primary)">$${usd} USD • ${formatIqd(iqd)} ${escapeHtml(s.iqdCurrency)}</strong>
           </div>
-          <button class="icon-btn" id="chkCloseBtn">✕</button>
+          <button class="circle-surface-btn" id="chkCloseBtn">${ICONS.close}</button>
         </div>
 
         <div class="section-caption">${escapeHtml(s.selectPaymentMethod)}</div>
@@ -1717,7 +1939,7 @@ function openCheckoutModal(planWire) {
                   m.accountNumber
                     ? `<div class="row-between" style="background:var(--surface-variant);padding:10px 12px;border-radius:12px">
                         <strong>${escapeHtml(m.accountNumber)}</strong>
-                        <button class="tinted-btn" id="chkCopyAccBtn">${escapeHtml(s.copyCode)}</button>
+                        <button class="tinted-btn" id="chkCopyAccBtn">${ICONS.copy}<span>${escapeHtml(s.copyCode)}</span></button>
                        </div>`
                     : ""
                 }
@@ -1728,7 +1950,8 @@ function openCheckoutModal(planWire) {
         }
 
         <label class="tinted-btn" style="width:100%">
-          ${escapeHtml(screenshotB64 ? s.screenshotReady : s.uploadScreenshot)}
+          ${ICONS.image}
+          <span>${escapeHtml(screenshotB64 ? s.screenshotReady : s.uploadScreenshot)}</span>
           <input type="file" accept="image/*" id="chkReceiptInput" class="hidden"/>
         </label>
         ${screenshotB64 ? `<img class="media-preview" src="data:image/jpeg;base64,${escapeHtml(screenshotB64)}" alt="Receipt"/>` : ""}
@@ -1801,8 +2024,8 @@ function openSignInModal() {
       <div class="modal-sheet" style="text-align:center">
         <div class="logo-box" style="align-self:center"><img src="./logo.svg" alt="Rayanexo"/></div>
         <h2>${escapeHtml(s.signInPromptTitle)}</h2>
-        <p style="color:var(--text-muted);font-size:0.93rem">${escapeHtml(s.signInPromptBody)}</p>
-        ${errorMsg ? `<div class="apple-card" style="background:var(--error-container);color:var(--error)">${escapeHtml(errorMsg)}</div>` : ""}
+        <p style="color:var(--text-muted);font-size:0.92rem">${escapeHtml(s.signInPromptBody)}</p>
+        ${errorMsg ? `<div class="apple-card" style="background:var(--error-container);color:var(--error);font-size:0.86rem">${escapeHtml(errorMsg)}</div>` : ""}
 
         <button id="authGoogleBtn" class="primary-btn">${escapeHtml(s.signInWithGoogle)}</button>
 
@@ -1919,6 +2142,20 @@ function openSignInModal() {
   draw();
 }
 
+function creditBarRow(label, used, limitVal) {
+  const rem = Math.max(0, limitVal - used);
+  const pct = limitVal > 0 ? Math.min(100, Math.round((rem / limitVal) * 100)) : 0;
+  return `
+    <div class="credit-row">
+      <div class="row-between" style="font-size:0.86rem">
+        <span style="color:var(--text-muted)">${escapeHtml(label)}</span>
+        <strong>${rem} / ${limitVal}</strong>
+      </div>
+      <div class="credit-track"><div class="credit-fill" style="width:${pct}%"></div></div>
+    </div>
+  `;
+}
+
 function openSettingsModal() {
   const s = t();
   const usage = usageForToday();
@@ -1929,7 +2166,7 @@ function openSettingsModal() {
     <div class="modal-sheet">
       <div class="row-between">
         <h3>${escapeHtml(s.settingsTitle)}</h3>
-        <button class="icon-btn" id="setCloseBtn">✕</button>
+        <button class="circle-surface-btn" id="setCloseBtn" aria-label="Close">${ICONS.close}</button>
       </div>
 
       ${
@@ -1939,35 +2176,48 @@ function openSettingsModal() {
                 <strong>${escapeHtml(s.dailyCreditsTitle)}</strong>
                 <span class="upgrade-pill">${escapeHtml(usage.plan.toUpperCase())}</span>
               </div>
-              <div style="font-size:0.88rem;display:grid;gap:4px;color:var(--text-muted)">
-                <div>${escapeHtml(s.chatCreditsLabel)}: ${Math.max(0, usage.chatLimit - usage.chatUsed)} / ${usage.chatLimit}</div>
-                <div>${escapeHtml(s.imageCreditsLabel)}: ${Math.max(0, usage.imageLimit - usage.imageUsed)} / ${usage.imageLimit}</div>
-                <div>${escapeHtml(s.videoCreditsLabel)}: ${Math.max(0, usage.videoLimit - usage.videoUsed)} / ${usage.videoLimit}</div>
+              ${creditBarRow(s.chatCreditsLabel, usage.chatUsed, usage.chatLimit)}
+              ${creditBarRow(s.imageCreditsLabel, usage.imageUsed, usage.imageLimit)}
+              ${creditBarRow(s.videoCreditsLabel, usage.videoUsed, usage.videoLimit)}
+              <div class="grid-2" style="padding-top:4px">
+                <button class="tinted-btn" id="setOpenUpgradeBtn">${ICONS.crown}<span>${escapeHtml(s.upgradePageTitle)}</span></button>
+                ${
+                  state.isAdmin
+                    ? `<button class="primary-btn" id="setOpenAdminBtn" style="min-height:42px">${ICONS.shield}<span>${escapeHtml(s.adminPanelTitle)}</span></button>`
+                    : `<div></div>`
+                }
               </div>
-              <button class="tinted-btn" id="setOpenUpgradeBtn">${escapeHtml(s.upgradePageTitle)}</button>
-              ${state.isAdmin ? `<button class="primary-btn" id="setOpenAdminBtn">${escapeHtml(s.adminPanelTitle)}</button>` : ""}
              </div>`
           : ""
       }
 
       <div class="apple-card">
         <strong>${escapeHtml(s.languageSetting)}</strong>
-        <div class="chips-strip">
+        <div class="chips-strip" style="padding-bottom:2px">
           ${APP_LANGUAGES.map((l) => `<button class="pill-chip ${state.lang === l.code ? "selected" : ""}" data-lang="${l.code}">${escapeHtml(l.label)}</button>`).join("")}
         </div>
         <strong>${escapeHtml(s.themeSetting)}</strong>
         <div class="grid-2">
-          <button class="pill-chip ${state.theme === "dark" ? "selected" : ""}" data-theme-pick="dark">${escapeHtml(s.themeDark)}</button>
-          <button class="pill-chip ${state.theme === "light" ? "selected" : ""}" data-theme-pick="light">${escapeHtml(s.themeLight)}</button>
+          <button class="pill-chip ${state.theme === "dark" ? "selected" : ""}" style="justify-content:center" data-theme-pick="dark">${escapeHtml(s.themeDark)}</button>
+          <button class="pill-chip ${state.theme === "light" ? "selected" : ""}" style="justify-content:center" data-theme-pick="light">${escapeHtml(s.themeLight)}</button>
         </div>
       </div>
 
       ${
         state.user
           ? `<div class="apple-card">
-              <div><strong>${escapeHtml(state.userProfile?.name || state.user.displayName || "Creator")}</strong></div>
-              <div style="color:var(--text-muted);font-size:0.9rem">${escapeHtml(state.user.email || "")}</div>
-              <button class="tinted-btn danger-btn" id="setSignOutBtn">${escapeHtml(s.signOut)}</button>
+              <div class="row-gap">
+                <span class="avatar-circle">${
+                  state.user.photoURL
+                    ? `<img src="${escapeHtml(state.user.photoURL)}" alt="User"/>`
+                    : escapeHtml((state.userProfile?.name?.[0] || "R").toUpperCase())
+                }</span>
+                <div style="min-width:0">
+                  <div><strong>${escapeHtml(state.userProfile?.name || state.user.displayName || "Creator")}</strong></div>
+                  <div style="color:var(--text-muted);font-size:0.86rem;overflow:hidden;text-overflow:ellipsis">${escapeHtml(state.user.email || "")}</div>
+                </div>
+              </div>
+              <button class="tinted-btn danger-btn" style="width:100%" id="setSignOutBtn">${escapeHtml(s.signOut)}</button>
              </div>`
           : ""
       }
@@ -2032,12 +2282,12 @@ function openFirebaseSetupModal() {
     <div class="modal-sheet">
       <div class="row-between">
         <h3>${escapeHtml(s.firebaseSetupTitle)}</h3>
-        <button class="icon-btn" id="fbCloseBtn">✕</button>
+        <button class="circle-surface-btn" id="fbCloseBtn">${ICONS.close}</button>
       </div>
       <p style="color:var(--text-muted);font-size:0.9rem">${escapeHtml(s.firebaseSetupDesc)}</p>
       <input id="fbApiKeyInp" class="field-input" placeholder="Web apiKey (from Firebase Console)"/>
       <input id="fbAppIdInp" class="field-input" placeholder="Web appId (e.g. 1:197618615495:web:...)"/>
-      <input id="fbRecaptchaInp" class="field-input" placeholder="reCAPTCHA v3 Web Site Key (optional for AI Logic)"/>
+      <input id="fbRecaptchaInp" class="field-input" placeholder="reCAPTCHA v3 Web Site Key (optional)"/>
       <button id="fbSaveConfigBtn" class="primary-btn">${escapeHtml(s.saveSettings)}</button>
     </div>
   `;
