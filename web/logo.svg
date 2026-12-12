@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="40%" r="70%">
+      <stop offset="0%" stop-color="#1A2C56"/>
+      <stop offset="100%" stop-color="#05070D"/>
+    </radialGradient>
+    <linearGradient id="gem1" x1="18" y1="16" x2="102" y2="104" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="50%" stop-color="#0A84FF"/>
+      <stop offset="100%" stop-color="#A855F7"/>
+    </linearGradient>
+    <linearGradient id="gem2" x1="60" y1="20" x2="60" y2="100" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E0F2FE" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#3B82F6" stop-opacity="0.35"/>
+    </linearGradient>
+  </defs>
+  <rect width="120" height="120" rx="28" fill="url(#bg)"/>
+  <rect x="1" y="1" width="118" height="118" rx="27" stroke="rgba(255,255,255,0.14)" stroke-width="2"/>
+  <path d="M60 18C63.5 42 78 56.5 102 60C78 63.5 63.5 78 60 102C56.5 78 42 63.5 18 60C42 56.5 56.5 42 60 18Z" fill="url(#gem1)"/>
+  <path d="M60 30C62.2 46 74 57.8 90 60C74 62.2 62.2 74 60 90C57.8 74 46 62.2 30 60C46 57.8 57.8 46 60 30Z" fill="url(#gem2)"/>
+</svg>

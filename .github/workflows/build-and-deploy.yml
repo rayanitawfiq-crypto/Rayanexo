@@ -1,0 +1,79 @@
+name: Rayanexo Build Debug APK & Deploy Web
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "rayanexo-ci-${{ github.ref }}"
+  cancel-in-progress: false
+
+jobs:
+  build-debug-apk:
+    name: Build Debug APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore registered debug keystore
+        run: |
+          if [ -f debug.keystore.base64 ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+          fi
+
+      - name: Assemble Debug APK
+        run: ./gradlew :app:assembleDebug --no-daemon
+
+      - name: Upload Debug APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rayanexo-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
+
+  deploy-web-pages:
+    name: Deploy Web to GitHub Pages
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure Firebase Web values from GitHub Secrets (if present)
+        env:
+          FB_KEY: ${{ secrets.FIREBASE_WEB_API_KEY }}
+          FB_APP_ID: ${{ secrets.FIREBASE_WEB_APP_ID }}
+        run: |
+          if [ -n "$FB_KEY" ]; then
+            sed -i "s|__FIREBASE_WEB_API_KEY__|${FB_KEY}|g" web/firebase-config.js
+          fi
+          if [ -n "$FB_APP_ID" ]; then
+            sed -i "s|__FIREBASE_WEB_APP_ID__|${FB_APP_ID}|g" web/firebase-config.js
+          fi
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./web
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
