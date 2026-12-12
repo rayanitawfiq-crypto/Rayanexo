@@ -1,0 +1,6 @@
+{
+  "name": "Rayanexo",
+  "description": "All-in-one AI assistant for streaming chat, single-file website generation with live preview, AI image and storyboard studio, and multi-language English, Kurdish, and Arabic RTL support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

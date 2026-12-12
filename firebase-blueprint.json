@@ -1,0 +1,219 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile, localization/theme preferences, subscription plan tier, and daily AI credit counters.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "plan": { "type": "string", "enum": ["free", "pro", "ultra"] },
+        "role": { "type": "string", "enum": ["user", "admin"] },
+        "dailyDate": { "type": "string" },
+        "chatUsedToday": { "type": "integer" },
+        "imageUsedToday": { "type": "integer" },
+        "videoUsedToday": { "type": "integer" },
+        "preferredLanguage": { "type": "string", "enum": ["en", "ku", "ar"] },
+        "preferredTheme": { "type": "string", "enum": ["system", "dark", "light"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "name",
+        "email",
+        "plan",
+        "dailyDate",
+        "chatUsedToday",
+        "imageUsedToday",
+        "videoUsedToday",
+        "preferredLanguage",
+        "preferredTheme",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChatSession": {
+      "title": "ChatSession",
+      "description": "An AI conversation thread belonging to a user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "modelName": { "type": "string" },
+        "lastMessagePreview": { "type": "string" },
+        "messageCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "title",
+        "modelName",
+        "lastMessagePreview",
+        "messageCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "A single message within a user's AI chat session.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "role": { "type": "string", "enum": ["user", "model"] },
+        "content": { "type": "string" },
+        "hasAttachment": { "type": "boolean" },
+        "attachmentLabel": { "type": "string" },
+        "modelName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "role", "content", "hasAttachment", "createdAt"]
+    },
+    "SavedCreation": {
+      "title": "SavedCreation",
+      "description": "A saved AI creation (generated website HTML, AI image, or Video AI storyboard) in the user's library.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "kind": { "type": "string", "enum": ["website", "image", "video"] },
+        "title": { "type": "string" },
+        "prompt": { "type": "string" },
+        "content": { "type": "string" },
+        "thumbnailBase64": { "type": "string" },
+        "aspectRatio": { "type": "string" },
+        "style": { "type": "string" },
+        "duration": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "kind",
+        "title",
+        "prompt",
+        "content",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PaymentMethodConfig": {
+      "title": "PaymentMethodConfig",
+      "description": "Admin-managed Iraqi and crypto payment method details, real logo icon, and QR code.",
+      "type": "object",
+      "properties": {
+        "methodId": { "type": "string", "enum": ["fib", "zain_cash", "super_qi", "fastpay", "usdt_trc20"] },
+        "displayName": { "type": "string" },
+        "accountName": { "type": "string" },
+        "accountNumber": { "type": "string" },
+        "instructions": { "type": "string" },
+        "iconBase64": { "type": "string" },
+        "qrCodeBase64": { "type": "string" },
+        "enabled": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "methodId",
+        "displayName",
+        "accountName",
+        "accountNumber",
+        "instructions",
+        "enabled",
+        "sortOrder",
+        "updatedAt"
+      ]
+    },
+    "BillingSettings": {
+      "title": "BillingSettings",
+      "description": "Exchange rate (IQD per USD), plan prices, and Telegram/WhatsApp support links configured by Admin.",
+      "type": "object",
+      "properties": {
+        "iqdPerUsd": { "type": "integer" },
+        "proPriceUsd": { "type": "integer" },
+        "ultraPriceUsd": { "type": "integer" },
+        "telegramUrl": { "type": "string" },
+        "whatsappUrl": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "iqdPerUsd",
+        "proPriceUsd",
+        "ultraPriceUsd",
+        "telegramUrl",
+        "whatsappUrl",
+        "updatedAt"
+      ]
+    },
+    "PaymentOrder": {
+      "title": "PaymentOrder",
+      "description": "User-submitted subscription payment order with screenshot proof pending admin approval.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "planId": { "type": "string", "enum": ["pro", "ultra"] },
+        "amountUsd": { "type": "integer" },
+        "amountIqd": { "type": "integer" },
+        "paymentMethodId": { "type": "string", "enum": ["fib", "zain_cash", "super_qi", "fastpay", "usdt_trc20"] },
+        "paymentMethodName": { "type": "string" },
+        "screenshotBase64": { "type": "string" },
+        "transferNote": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "adminNote": { "type": "string" },
+        "reviewedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "userName",
+        "userEmail",
+        "planId",
+        "amountUsd",
+        "amountIqd",
+        "paymentMethodId",
+        "paymentMethodName",
+        "screenshotBase64",
+        "transferNote",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Per-user profile, settings, plan, and daily AI credit tracking."
+    },
+    "/users/{userId}/chats/{chatId}": {
+      "schema": { "$ref": "#/entities/ChatSession" },
+      "description": "User's saved Ask Anything chat threads."
+    },
+    "/users/{userId}/chats/{chatId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Individual messages inside a user's chat thread."
+    },
+    "/users/{userId}/creations/{creationId}": {
+      "schema": { "$ref": "#/entities/SavedCreation" },
+      "description": "User's saved websites, images, and video storyboards."
+    },
+    "/paymentConfigs/{methodId}": {
+      "schema": { "$ref": "#/entities/PaymentMethodConfig" },
+      "description": "Admin-managed Iraqi and USDT payment configs with logos and QR codes."
+    },
+    "/appConfig/{docId}": {
+      "schema": { "$ref": "#/entities/BillingSettings" },
+      "description": "Global billing exchange rate, plan prices, and Telegram/WhatsApp support links."
+    },
+    "/paymentOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/PaymentOrder" },
+      "description": "Subscription purchase orders awaiting admin approval or rejection."
+    }
+  }
+}
