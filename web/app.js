@@ -66,6 +66,7 @@ const state = {
   auth: null,
   db: null,
   ai: null,
+  aiMod: null,
   user: null,
   userProfile: null,
   isAdmin: false,
@@ -94,7 +95,7 @@ const state = {
   adminTab: "orders",
   adminOrderFilter: "pending",
   libraryFilter: "all",
-  webState: { html: "", mode: "preview", loading: false },
+  webState: { html: "", mode: "preview", viewport: "mobile", loading: false },
   imageState: { ratio: "1:1", style: "Photorealistic", items: [], loading: false },
   videoState: { duration: "10s", ratio: "16:9", style: "Cinematic", items: [], loading: false },
   searchQuery: "",
@@ -126,6 +127,27 @@ function todayIso() {
   return new Date().toISOString().slice(0, 10);
 }
 
+function videoCostFor(dur) {
+  if (dur === "5s") return 10;
+  if (dur === "15s") return 25;
+  return 15;
+}
+
+function usageForToday() {
+  const p = state.userProfile;
+  const spec = planSpec(p?.plan);
+  const sameDay = p?.dailyDate === todayIso();
+  return {
+    plan: p?.plan || "free",
+    chatUsed: sameDay ? Number(p?.chatUsedToday || 0) : 0,
+    imageUsed: sameDay ? Number(p?.imageUsedToday || 0) : 0,
+    videoUsed: sameDay ? Number(p?.videoUsedToday || 0) : 0,
+    chatLimit: spec.chatLimit,
+    imageLimit: spec.imageLimit,
+    videoLimit: spec.videoLimit,
+  };
+}
+
 let toastTimer = null;
 function showToast(msg) {
   const el = document.getElementById("toastBanner");
@@ -133,7 +155,15 @@ function showToast(msg) {
   el.textContent = msg;
   el.classList.remove("hidden");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.add("hidden"), 3200);
+  toastTimer = setTimeout(() => el.classList.add("hidden"), 3500);
+}
+
+function formatAuthError(err) {
+  const code = err?.code || "";
+  if (code === "auth/unauthorized-domain") {
+    return t().unauthorizedDomainNote.replace("%s", window.location.hostname || "domain");
+  }
+  return err?.message || "Authentication failed";
 }
 
 function applyLocaleAndTheme() {
@@ -181,7 +211,7 @@ function compressImageFileToBase64(file, maxDim = 720, maxLen = 320000) {
 }
 
 async function initFirebase() {
-  const { config, isConfigured } = loadEffectiveFirebaseConfig();
+  const { config, recaptchaKey, isConfigured } = loadEffectiveFirebaseConfig();
   if (!isConfigured) {
     state.firebaseReady = false;
     return;
@@ -193,11 +223,24 @@ async function initFirebase() {
     state.db = getFirestore(state.app, FIRESTORE_DATABASE_ID);
     state.firebaseReady = true;
 
+    if (recaptchaKey) {
+      try {
+        const acMod = await import("https://www.gstatic.com/firebasejs/11.10.0/firebase-app-check.js");
+        acMod.initializeAppCheck(state.app, {
+          provider: new acMod.ReCaptchaV3Provider(recaptchaKey),
+          isTokenAutoRefreshEnabled: true,
+        });
+      } catch (e) {
+        console.warn("App Check Web optional init skipped:", e?.message || e);
+      }
+    }
+
     try {
       const aiMod = await import("https://www.gstatic.com/firebasejs/11.10.0/firebase-ai.js");
+      state.aiMod = aiMod;
       state.ai = aiMod.getAI(state.app, { backend: new aiMod.GoogleAIBackend() });
     } catch (e) {
-      console.warn("Firebase AI Web optional init skipped:", e?.message || e);
+      console.warn("Firebase AI Web init skipped:", e?.message || e);
     }
 
     subscribePublicConfigs();
@@ -410,19 +453,47 @@ function requireSignedIn(action) {
   }
 }
 
+async function generateAutoChatTitle(chatId, prompt, reply) {
+  if (!state.ai || !state.aiMod || !state.user || !chatId) return;
+  try {
+    const model = state.aiMod.getGenerativeModel(state.ai, {
+      model: "gemini-3.5-flash-lite",
+    });
+    const res = await model.generateContent(
+      `Summarize the topic of this conversation in 2 to 5 concise words matching the user's language (English, Kurdish, or Arabic). Return ONLY the title.\nUser: ${prompt.slice(0, 260)}\nAssistant: ${reply.slice(0, 260)}`
+    );
+    const title = res?.response?.text?.()?.trim()?.replace(/^["']|["']$/g, "")?.slice(0, 80);
+    if (title) {
+      await updateDoc(doc(state.db, "users", state.user.uid, "chats", chatId), {
+        title,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (e) {
+    console.warn("Auto title skipped:", e?.message || e);
+  }
+}
+
 async function sendChatPrompt(text) {
   const prompt = text.trim();
   if (!prompt || state.isSending) return;
-  if (!state.ai) {
+  if (!state.ai || !state.aiMod) {
     showToast(t().aiUnavailableWebNote);
     return;
   }
+
+  const attachedImg = state.attachedImage;
+  const attachedFile = state.attachedFile;
+  state.attachedImage = null;
+  state.attachedFile = null;
   state.isSending = true;
   state.streamingText = "";
   renderScreenBody();
+
   try {
     await consumeCredit("chat", 1);
     let chatId = state.selectedChatId;
+    const isFirstTurn = !chatId;
     if (!chatId) {
       const ref = await addDoc(collection(state.db, "users", state.user.uid, "chats"), {
         userId: state.user.uid,
@@ -437,26 +508,56 @@ async function sendChatPrompt(text) {
       selectChatSession(chatId);
     }
 
+    const combinedText = attachedFile
+      ? `${prompt}\n\n[Attached File: ${attachedFile.name}]\n${attachedFile.text.slice(0, 12000)}`
+      : prompt;
+
     await addDoc(collection(state.db, "users", state.user.uid, "chats", chatId, "messages"), {
       userId: state.user.uid,
       role: "user",
       content: prompt,
-      hasAttachment: Boolean(state.attachedImage || state.attachedFile),
+      hasAttachment: Boolean(attachedImg || attachedFile),
       modelName: state.selectedModel,
       createdAt: serverTimestamp(),
     });
 
-    const aiMod = await import("https://www.gstatic.com/firebasejs/11.10.0/firebase-ai.js");
-    const model = aiMod.getGenerativeModel(state.ai, {
-      model: state.selectedModel,
-      systemInstruction: "You are Rayanexo AI. Reply cleanly in Markdown matching the user's language (English, Kurdish, or Arabic).",
-    });
-    const stream = await model.generateContentStream(prompt);
+    const history = state.messages.slice(-14).map((m) => ({
+      role: m.role === "model" ? "model" : "user",
+      parts: [{ text: m.content || "" }],
+    }));
+
+    const parts = [];
+    if (attachedImg) {
+      parts.push({ inlineData: { data: attachedImg.base64, mimeType: "image/jpeg" } });
+    }
+    parts.push({ text: combinedText });
+
+    const runStream = async (modelName) => {
+      const model = state.aiMod.getGenerativeModel(state.ai, {
+        model: modelName,
+        systemInstruction:
+          "You are Rayanexo AI, an expert multilingual assistant supporting English, Kurdish, and Arabic. Reply cleanly in Markdown matching the user's language and present yourself as Rayanexo.",
+      });
+      const chat = model.startChat({ history });
+      const stream = await chat.sendMessageStream(parts);
+      let reply = "";
+      for await (const chunk of stream.stream) {
+        reply += chunk.text();
+        state.streamingText = reply;
+        renderScreenBody();
+      }
+      return reply;
+    };
+
     let reply = "";
-    for await (const chunk of stream.stream) {
-      reply += chunk.text();
-      state.streamingText = reply;
-      renderScreenBody();
+    try {
+      reply = await runStream(state.selectedModel);
+    } catch (primaryErr) {
+      if (state.selectedModel !== "gemini-3.5-flash-lite") {
+        reply = await runStream("gemini-3.5-flash-lite");
+      } else {
+        throw primaryErr;
+      }
     }
 
     if (reply.trim()) {
@@ -473,6 +574,9 @@ async function sendChatPrompt(text) {
         messageCount: (state.messages.length || 0) + 2,
         updatedAt: serverTimestamp(),
       });
+      if (isFirstTurn) {
+        generateAutoChatTitle(chatId, prompt, reply);
+      }
     }
   } catch (err) {
     showToast(err?.message || "Failed to send message");
@@ -483,10 +587,136 @@ async function sendChatPrompt(text) {
   }
 }
 
+async function generateImageWeb(prompt) {
+  const clean = prompt.trim();
+  if (!clean || state.imageState.loading) return;
+  if (!state.ai || !state.aiMod) {
+    showToast(t().aiUnavailableWebNote);
+    return;
+  }
+  state.imageState.loading = true;
+  renderScreenBody();
+  try {
+    await consumeCredit("image", 1);
+    const model = state.aiMod.getGenerativeModel(state.ai, {
+      model: "gemini-nano-banana-2.1",
+      generationConfig: {
+        responseModalities: ["IMAGE"],
+      },
+    });
+    const fullPrompt = `${clean}, ${state.imageState.style} style, aspect ratio ${state.imageState.ratio}, high detail`;
+    const res = await model.generateContent(fullPrompt);
+    const parts = res?.response?.candidates?.[0]?.content?.parts || [];
+    const imgPart = parts.find((p) => p.inlineData?.data);
+    if (!imgPart) throw new Error("No image returned by model");
+
+    const mime = imgPart.inlineData.mimeType || "image/png";
+    const dataUrl = `data:${mime};base64,${imgPart.inlineData.data}`;
+    state.imageState.items.push({
+      id: Date.now().toString(36),
+      prompt: clean,
+      style: state.imageState.style,
+      ratio: state.imageState.ratio,
+      dataUrl,
+    });
+
+    await addDoc(collection(state.db, "users", state.user.uid, "creations"), {
+      userId: state.user.uid,
+      kind: "image",
+      title: clean.slice(0, 60),
+      prompt: clean,
+      style: state.imageState.style,
+      aspectRatio: state.imageState.ratio,
+      content: `${state.imageState.style} • ${state.imageState.ratio}`,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    showToast(t().savedToLibrary);
+  } catch (e) {
+    showToast(e?.message || "Image generation failed");
+  } finally {
+    state.imageState.loading = false;
+    renderScreenBody();
+  }
+}
+
+async function generateVideoWeb(prompt) {
+  const clean = prompt.trim();
+  if (!clean || state.videoState.loading) return;
+  if (!state.ai || !state.aiMod) {
+    showToast(t().aiUnavailableWebNote);
+    return;
+  }
+  state.videoState.loading = true;
+  renderScreenBody();
+  try {
+    const cost = videoCostFor(state.videoState.duration);
+    await consumeCredit("video", cost);
+
+    const runPlan = async (modelName) => {
+      const model = state.aiMod.getGenerativeModel(state.ai, {
+        model: modelName,
+        generationConfig: { responseMimeType: "application/json" },
+      });
+      const res = await model.generateContent(
+        `Create a JSON storyboard for a ${state.videoState.duration} ${state.videoState.ratio} ${state.videoState.style} 720p HD video about: ${clean}. JSON shape: {"title":"...","veoPrompt":"...","visualMood":"...","scenes":[{"timeRange":"0s-3s","visualDescription":"...","cameraMovement":"...","audioCue":"..."}]}`
+      );
+      return JSON.parse(res.response.text());
+    };
+
+    let plan;
+    try {
+      plan = await runPlan("gemini-4-hydrogen");
+    } catch {
+      plan = await runPlan("gemini-3.5-flash-lite");
+    }
+
+    let keyframeUrl = null;
+    try {
+      const imgModel = state.aiMod.getGenerativeModel(state.ai, {
+        model: "gemini-nano-banana-2.1",
+        generationConfig: { responseModalities: ["IMAGE"] },
+      });
+      const kRes = await imgModel.generateContent(`${plan.veoPrompt || clean}, 720p cinematic keyframe`);
+      const kPart = (kRes?.response?.candidates?.[0]?.content?.parts || []).find((p) => p.inlineData?.data);
+      if (kPart) keyframeUrl = `data:${kPart.inlineData.mimeType || "image/png"};base64,${kPart.inlineData.data}`;
+    } catch {}
+
+    state.videoState.items.push({
+      id: Date.now().toString(36),
+      prompt: clean,
+      duration: state.videoState.duration,
+      ratio: state.videoState.ratio,
+      style: state.videoState.style,
+      plan,
+      keyframeUrl,
+    });
+
+    await addDoc(collection(state.db, "users", state.user.uid, "creations"), {
+      userId: state.user.uid,
+      kind: "video",
+      title: plan.title || clean.slice(0, 60),
+      prompt: clean,
+      duration: state.videoState.duration,
+      aspectRatio: state.videoState.ratio,
+      style: state.videoState.style,
+      content: plan.veoPrompt || clean,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    showToast(t().savedToLibrary);
+  } catch (e) {
+    showToast(e?.message || "Video generation failed");
+  } finally {
+    state.videoState.loading = false;
+    renderScreenBody();
+  }
+}
+
 async function generateWebsite(prompt, isEdit) {
   const clean = prompt.trim();
   if (!clean || state.webState.loading) return;
-  if (!state.ai) {
+  if (!state.ai || !state.aiMod) {
     showToast(t().aiUnavailableWebNote);
     return;
   }
@@ -494,20 +724,28 @@ async function generateWebsite(prompt, isEdit) {
   renderScreenBody();
   try {
     await consumeCredit("chat", 1);
-    const aiMod = await import("https://www.gstatic.com/firebasejs/11.10.0/firebase-ai.js");
-    const model = aiMod.getGenerativeModel(state.ai, {
-      model: "gemini-4-hydrogen",
-      systemInstruction: "Output ONLY a valid complete self-contained single-file HTML5 document without markdown fences.",
-    });
     const fullPrompt = isEdit && state.webState.html
       ? `Modify this HTML website according to: ${clean}\n\n${state.webState.html}`
       : `Create a responsive single-file HTML5 website for: ${clean}`;
-    const res = await model.generateContentStream(fullPrompt);
-    let html = "";
-    for await (const ch of res.stream) {
-      html += ch.text();
-      state.webState.html = html.replace(/^```html?\s*/i, "").replace(/```$/i, "").trim();
-      renderScreenBody();
+
+    const streamSite = async (modelName) => {
+      const model = state.aiMod.getGenerativeModel(state.ai, {
+        model: modelName,
+        systemInstruction: "Output ONLY a valid complete self-contained single-file HTML5 document without markdown fences.",
+      });
+      const res = await model.generateContentStream(fullPrompt);
+      let html = "";
+      for await (const ch of res.stream) {
+        html += ch.text();
+        state.webState.html = html.replace(/^```html?\s*/i, "").replace(/```$/i, "").trim();
+        renderScreenBody();
+      }
+    };
+
+    try {
+      await streamSite("gemini-4-hydrogen");
+    } catch {
+      await streamSite("gemini-3.5-flash-lite");
     }
   } catch (e) {
     showToast(e?.message || "Website build failed");
@@ -575,15 +813,30 @@ function renderSidebar() {
       (c) => `
       <div class="chat-item ${state.section === "ASK" && state.selectedChatId === c.id ? "active" : ""}" data-chat="${c.id}">
         <span class="chat-item-title">${escapeHtml(c.title || "Chat")}</span>
-        <button class="icon-btn" data-del-chat="${c.id}" title="${escapeHtml(s.deleteChat)}" style="width:28px;height:28px;">×</button>
+        <button class="icon-btn" data-ren-chat="${c.id}" title="${escapeHtml(s.renameChat)}" style="width:26px;height:26px;font-size:0.78rem">✎</button>
+        <button class="icon-btn" data-del-chat="${c.id}" title="${escapeHtml(s.deleteChat)}" style="width:26px;height:26px;">×</button>
       </div>`
     )
     .join("");
 
   listEl.querySelectorAll("[data-chat]").forEach((row) => {
     row.onclick = (e) => {
-      if (e.target.closest("[data-del-chat]")) return;
+      if (e.target.closest("[data-del-chat]") || e.target.closest("[data-ren-chat]")) return;
       selectChatSession(row.getAttribute("data-chat"));
+    };
+  });
+  listEl.querySelectorAll("[data-ren-chat]").forEach((btn) => {
+    btn.onclick = async (e) => {
+      e.stopPropagation();
+      const cid = btn.getAttribute("data-ren-chat");
+      const current = state.chats.find((c) => c.id === cid);
+      const next = window.prompt(s.renameChat, current?.title || "");
+      if (next && next.trim() && state.user) {
+        await updateDoc(doc(state.db, "users", state.user.uid, "chats", cid), {
+          title: next.trim().slice(0, 80),
+          updatedAt: serverTimestamp(),
+        });
+      }
     };
   });
   listEl.querySelectorAll("[data-del-chat]").forEach((btn) => {
@@ -614,6 +867,7 @@ function renderTopbar() {
   const s = t();
   const topbar = document.getElementById("topbar");
   const isAsk = state.section === "ASK";
+  const usage = usageForToday();
   const pageTitles = {
     IMAGES: s.tabImage,
     VIDEOS: s.tabVideo,
@@ -622,6 +876,13 @@ function renderTopbar() {
     UPGRADE: s.upgradePageTitle,
     ADMIN: s.adminPanelTitle,
   };
+
+  let creditChip = "";
+  if (state.section === "IMAGES") {
+    creditChip = `<span class="pill-chip" style="color:var(--primary)">${Math.max(0, usage.imageLimit - usage.imageUsed)}/${usage.imageLimit}</span>`;
+  } else if (state.section === "VIDEOS") {
+    creditChip = `<span class="pill-chip" style="color:var(--primary)">${Math.max(0, usage.videoLimit - usage.videoUsed)}/${usage.videoLimit}</span>`;
+  }
 
   topbar.innerHTML = `
     <div class="topbar-left">
@@ -638,6 +899,7 @@ function renderTopbar() {
     </div>
     <div class="topbar-right">
       ${!state.firebaseReady ? `<button id="topFirebaseSetupBtn" class="tinted-btn">Firebase Setup</button>` : ""}
+      ${creditChip}
       ${isAsk ? `<button id="topNewChatBtn" class="circle-surface-btn" title="${escapeHtml(s.newChat)}">+</button>` : ""}
       <button id="topUpgradeBtn" class="upgrade-pill">${escapeHtml(s.upgradeBadge)}</button>
       <button id="topAvatarBtn" class="circle-surface-btn" title="${escapeHtml(s.settingsTitle)}">
@@ -729,56 +991,74 @@ function renderScreenBody() {
     renderUpgradeSection(body);
     return;
   }
-
   if (state.section === "ADMIN") {
     renderAdminSection(body);
     return;
   }
-
   if (state.section === "WEBSITE") {
     renderWebsiteSection(body);
     return;
   }
-
   if (state.section === "LIBRARY") {
     renderLibrarySection(body);
     return;
   }
-
-  // IMAGES / VIDEOS streamlined workspace
-  const isImages = state.section === "IMAGES";
-  body.innerHTML = `
-    <div class="center-column">
-      <div class="apple-card">
-        <textarea id="studioPrompt" class="field-input" rows="3" placeholder="${escapeHtml(isImages ? s.imagePromptHint : s.videoPromptHint)}"></textarea>
-        <button id="studioGenBtn" class="primary-btn">${escapeHtml(isImages ? s.tabImage : s.tabVideo)}</button>
-        <div class="section-caption">${escapeHtml(s.aiUnavailableWebNote)}</div>
-      </div>
-    </div>
-  `;
-  document.getElementById("studioGenBtn").onclick = () => {
-    const val = document.getElementById("studioPrompt").value;
-    requireSignedIn(() => {
-      if (!state.ai) {
-        showToast(s.aiUnavailableWebNote);
-        return;
-      }
-      sendChatPrompt(isImages ? `Create a detailed image prompt & visual concept for: ${val}` : `Create a 720p HD 10s video storyboard for: ${val}`);
-      state.section = "ASK";
-      renderAll();
-    });
-  };
+  if (state.section === "IMAGES") {
+    renderImagesSection(body);
+    return;
+  }
+  if (state.section === "VIDEOS") {
+    renderVideosSection(body);
+  }
 }
 
 function renderAskComposer() {
   const s = t();
   const c = document.getElementById("composerContainer");
+  const chipHtml = `
+    <div class="chips-strip">
+      ${state.attachedImage ? `<span class="pill-chip selected">🖼 <button id="clearImgAtt">×</button></span>` : ""}
+      ${state.attachedFile ? `<span class="pill-chip selected">📄 ${escapeHtml(state.attachedFile.name)} <button id="clearFileAtt">×</button></span>` : ""}
+    </div>
+  `;
   c.innerHTML = `
+    ${state.attachedImage || state.attachedFile ? chipHtml : ""}
     <div class="composer-pill">
+      <label class="icon-btn" title="${escapeHtml(s.attachPhoto)}" style="cursor:pointer">
+        🖼
+        <input type="file" accept="image/*" id="askAttachImg" class="hidden"/>
+      </label>
+      <label class="icon-btn" title="${escapeHtml(s.attachFile)}" style="cursor:pointer">
+        📎
+        <input type="file" accept=".txt,.md,.json,.csv,.html,.kt,.js,.py" id="askAttachFile" class="hidden"/>
+      </label>
       <input id="askPromptInput" class="composer-input" type="text" placeholder="${escapeHtml(s.askPlaceholder)}" />
       <button id="askSendBtn" class="send-circle" aria-label="Send">↑</button>
     </div>
   `;
+  document.getElementById("clearImgAtt")?.addEventListener("click", () => {
+    state.attachedImage = null;
+    renderAskComposer();
+  });
+  document.getElementById("clearFileAtt")?.addEventListener("click", () => {
+    state.attachedFile = null;
+    renderAskComposer();
+  });
+  document.getElementById("askAttachImg").onchange = async (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    const base64 = await compressImageFileToBase64(f);
+    state.attachedImage = { name: f.name, base64 };
+    renderAskComposer();
+  };
+  document.getElementById("askAttachFile").onchange = async (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    const text = await f.text();
+    state.attachedFile = { name: f.name, text };
+    renderAskComposer();
+  };
+
   const inp = document.getElementById("askPromptInput");
   const btn = document.getElementById("askSendBtn");
   inp.oninput = () => {
@@ -802,25 +1082,176 @@ function renderAskComposer() {
   };
 }
 
-function renderWebsiteSection(body) {
+function renderImagesSection(body) {
   const s = t();
+  const ratios = ["1:1", "16:9", "9:16", "4:3", "3:4"];
+  const styles = ["Photorealistic", "Digital Art", "Minimal 3D", "Anime", "Oil Painting", "Cyberpunk"];
+
   body.innerHTML = `
     <div class="center-column">
+      <div class="chips-strip">
+        ${ratios.map((r) => `<button class="pill-chip ${state.imageState.ratio === r ? "selected" : ""}" data-iratio="${r}">${r}</button>`).join("")}
+        ${styles.map((st) => `<button class="pill-chip ${state.imageState.style === st ? "selected" : ""}" data-istyle="${escapeHtml(st)}">${escapeHtml(st)}</button>`).join("")}
+      </div>
+
+      ${state.imageState.items
+        .map(
+          (item) => `
+          <div class="apple-card">
+            <div class="row-between">
+              <strong>${escapeHtml(item.prompt)}</strong>
+              <span class="pill-chip">${escapeHtml(item.ratio)} • ${escapeHtml(item.style)}</span>
+            </div>
+            <img class="media-preview" src="${item.dataUrl}" alt="${escapeHtml(item.prompt)}" style="max-height:480px;object-fit:contain"/>
+            <a class="tinted-btn" href="${item.dataUrl}" download="rayanexo-${item.id}.png">${escapeHtml(s.downloadPng)}</a>
+          </div>`
+        )
+        .join("")}
+
       <div class="apple-card">
-        <div class="row-gap">
-          <button class="pill-chip ${state.webState.mode === "preview" ? "selected" : ""}" id="webModePreview">${escapeHtml(s.previewMode)}</button>
-          <button class="pill-chip ${state.webState.mode === "code" ? "selected" : ""}" id="webModeCode">${escapeHtml(s.codeMode)}</button>
-          ${state.webState.html ? `<button class="tinted-btn" id="webDownloadBtn">${escapeHtml(s.downloadHtml)}</button><button class="tinted-btn" id="webSaveLibBtn">${escapeHtml(s.saveToLibrary)}</button>` : ""}
+        <textarea id="imgPromptInput" class="field-input" rows="3" placeholder="${escapeHtml(s.imagePromptHint)}"></textarea>
+        <button id="imgGenBtn" class="primary-btn" ${state.imageState.loading ? "disabled" : ""}>
+          ${state.imageState.loading ? escapeHtml(s.generatingLabel) : escapeHtml(s.tabImage)}
+        </button>
+      </div>
+    </div>
+  `;
+
+  body.querySelectorAll("[data-iratio]").forEach((b) => {
+    b.onclick = () => {
+      state.imageState.ratio = b.getAttribute("data-iratio");
+      renderScreenBody();
+    };
+  });
+  body.querySelectorAll("[data-istyle]").forEach((b) => {
+    b.onclick = () => {
+      state.imageState.style = b.getAttribute("data-istyle");
+      renderScreenBody();
+    };
+  });
+  document.getElementById("imgGenBtn").onclick = () => {
+    const val = document.getElementById("imgPromptInput").value;
+    requireSignedIn(() => generateImageWeb(val));
+  };
+}
+
+function renderVideosSection(body) {
+  const s = t();
+  const durations = ["5s", "10s", "15s"];
+  const ratios = ["16:9", "9:16", "1:1"];
+  const styles = ["Cinematic", "Anime", "3D Render", "Documentary"];
+
+  body.innerHTML = `
+    <div class="center-column">
+      <div class="apple-card" style="background:var(--secondary-container)">
+        <strong style="font-size:0.9rem">${escapeHtml(s.storyboardCostNote)}</strong>
+      </div>
+      <div class="chips-strip">
+        ${durations.map((d) => `<button class="pill-chip ${state.videoState.duration === d ? "selected" : ""}" data-vdur="${d}">${d} • ${videoCostFor(d)}cr</button>`).join("")}
+        ${ratios.map((r) => `<button class="pill-chip ${state.videoState.ratio === r ? "selected" : ""}" data-vratio="${r}">${r}</button>`).join("")}
+        ${styles.map((st) => `<button class="pill-chip ${state.videoState.style === st ? "selected" : ""}" data-vstyle="${escapeHtml(st)}">${escapeHtml(st)}</button>`).join("")}
+      </div>
+
+      ${state.videoState.items
+        .map(
+          (item) => `
+          <div class="apple-card">
+            <strong>${escapeHtml(item.plan.title || item.prompt)}</strong>
+            <div style="color:var(--primary);font-size:0.86rem">720p HD • ${escapeHtml(item.duration)} • ${escapeHtml(item.ratio)} • ${escapeHtml(item.plan.visualMood || item.style)}</div>
+            ${item.keyframeUrl ? `<img class="media-preview" src="${item.keyframeUrl}" alt="Keyframe"/>` : ""}
+            <div style="background:var(--surface-variant);padding:12px;border-radius:14px;font-size:0.9rem">${escapeHtml(item.plan.veoPrompt || "")}</div>
+            <button class="tinted-btn" data-copy-veo="${item.id}">${escapeHtml(s.copyPromptLabel)}</button>
+            ${(item.plan.scenes || [])
+              .map(
+                (sc, idx) => `
+                <div style="background:var(--surface-variant);padding:10px;border-radius:12px;font-size:0.88rem">
+                  <strong style="color:var(--primary)">Scene ${idx + 1} (${escapeHtml(sc.timeRange)})</strong>
+                  <div>${escapeHtml(sc.visualDescription)}</div>
+                  <div style="color:var(--text-muted);font-size:0.82rem">${escapeHtml(sc.cameraMovement)} • ${escapeHtml(sc.audioCue)}</div>
+                </div>`
+              )
+              .join("")}
+          </div>`
+        )
+        .join("")}
+
+      <div class="apple-card">
+        <textarea id="vidPromptInput" class="field-input" rows="3" placeholder="${escapeHtml(s.videoPromptHint)}"></textarea>
+        <button id="vidGenBtn" class="primary-btn" ${state.videoState.loading ? "disabled" : ""}>
+          ${state.videoState.loading ? escapeHtml(s.generatingLabel) : escapeHtml(s.tabVideo)}
+        </button>
+      </div>
+    </div>
+  `;
+
+  body.querySelectorAll("[data-vdur]").forEach((b) => {
+    b.onclick = () => {
+      state.videoState.duration = b.getAttribute("data-vdur");
+      renderScreenBody();
+    };
+  });
+  body.querySelectorAll("[data-vratio]").forEach((b) => {
+    b.onclick = () => {
+      state.videoState.ratio = b.getAttribute("data-vratio");
+      renderScreenBody();
+    };
+  });
+  body.querySelectorAll("[data-vstyle]").forEach((b) => {
+    b.onclick = () => {
+      state.videoState.style = b.getAttribute("data-vstyle");
+      renderScreenBody();
+    };
+  });
+  body.querySelectorAll("[data-copy-veo]").forEach((b) => {
+    b.onclick = () => {
+      const found = state.videoState.items.find((x) => x.id === b.getAttribute("data-copy-veo"));
+      if (found) {
+        navigator.clipboard?.writeText(found.plan.veoPrompt || "");
+        showToast(s.copied);
+      }
+    };
+  });
+  document.getElementById("vidGenBtn").onclick = () => {
+    const val = document.getElementById("vidPromptInput").value;
+    requireSignedIn(() => generateVideoWeb(val));
+  };
+}
+
+function renderWebsiteSection(body) {
+  const s = t();
+  const isMobileVp = state.webState.viewport === "mobile";
+  body.innerHTML = `
+    <div class="center-column" style="max-width:960px">
+      <div class="apple-card">
+        <div class="row-between" style="flex-wrap:wrap">
+          <div class="row-gap">
+            <button class="pill-chip ${state.webState.mode === "preview" ? "selected" : ""}" id="webModePreview">${escapeHtml(s.previewMode)}</button>
+            <button class="pill-chip ${state.webState.mode === "code" ? "selected" : ""}" id="webModeCode">${escapeHtml(s.codeMode)}</button>
+            ${
+              state.webState.mode === "preview"
+                ? `<button class="pill-chip" id="webVpToggle">${escapeHtml(isMobileVp ? s.mobileView : s.desktopView)}</button>`
+                : ""
+            }
+          </div>
+          ${
+            state.webState.html
+              ? `<div class="row-gap" style="flex-wrap:wrap">
+                  <button class="tinted-btn" id="webCopyBtn">${escapeHtml(s.copyCode)}</button>
+                  <button class="tinted-btn" id="webDownloadBtn">${escapeHtml(s.downloadHtml)}</button>
+                  <button class="tinted-btn" id="webSaveLibBtn">${escapeHtml(s.saveToLibrary)}</button>
+                 </div>`
+              : ""
+          }
         </div>
         ${
           state.webState.html
             ? state.webState.mode === "preview"
-              ? `<iframe class="iframe-preview" sandbox="allow-scripts" id="webIframe"></iframe>`
+              ? `<iframe class="iframe-preview" style="max-width:${isMobileVp ? "420px" : "100%"};align-self:center" sandbox="allow-scripts" id="webIframe"></iframe>`
               : `<pre style="max-height:50vh;overflow:auto;padding:12px;background:var(--bg);border-radius:14px"><code>${escapeHtml(state.webState.html)}</code></pre>`
             : `<p style="color:var(--text-muted)">${escapeHtml(s.webPromptHint)}</p>`
         }
         <textarea id="webPromptInput" class="field-input" rows="2" placeholder="${escapeHtml(s.webPromptHint)}"></textarea>
-        <button id="webGenerateBtn" class="primary-btn" ${state.webState.loading ? "disabled" : ""}>${state.webState.loading ? "..." : escapeHtml(s.tabWeb)}</button>
+        <button id="webGenerateBtn" class="primary-btn" ${state.webState.loading ? "disabled" : ""}>${state.webState.loading ? escapeHtml(s.generatingLabel) : escapeHtml(s.tabWeb)}</button>
       </div>
     </div>
   `;
@@ -835,36 +1266,39 @@ function renderWebsiteSection(body) {
     state.webState.mode = "code";
     renderScreenBody();
   };
+  document.getElementById("webVpToggle")?.addEventListener("click", () => {
+    state.webState.viewport = isMobileVp ? "desktop" : "mobile";
+    renderScreenBody();
+  });
+  document.getElementById("webCopyBtn")?.addEventListener("click", () => {
+    navigator.clipboard?.writeText(state.webState.html);
+    showToast(s.copied);
+  });
   document.getElementById("webGenerateBtn").onclick = () => {
     const p = document.getElementById("webPromptInput").value;
     requireSignedIn(() => generateWebsite(p, Boolean(state.webState.html)));
   };
-  const dlBtn = document.getElementById("webDownloadBtn");
-  if (dlBtn) {
-    dlBtn.onclick = () => {
-      const blob = new Blob([state.webState.html], { type: "text/html" });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = "rayanexo-site.html";
-      a.click();
-    };
-  }
-  const saveBtn = document.getElementById("webSaveLibBtn");
-  if (saveBtn) {
-    saveBtn.onclick = () =>
-      requireSignedIn(async () => {
-        await addDoc(collection(state.db, "users", state.user.uid, "creations"), {
-          userId: state.user.uid,
-          kind: "website",
-          title: "Website",
-          prompt: document.getElementById("webPromptInput").value || "Website",
-          content: state.webState.html,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        showToast(s.savedToLibrary);
+  document.getElementById("webDownloadBtn")?.addEventListener("click", () => {
+    const blob = new Blob([state.webState.html], { type: "text/html" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "rayanexo-site.html";
+    a.click();
+  });
+  document.getElementById("webSaveLibBtn")?.addEventListener("click", () => {
+    requireSignedIn(async () => {
+      await addDoc(collection(state.db, "users", state.user.uid, "creations"), {
+        userId: state.user.uid,
+        kind: "website",
+        title: "Website",
+        prompt: document.getElementById("webPromptInput").value || "Website",
+        content: state.webState.html,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
       });
-  }
+      showToast(s.savedToLibrary);
+    });
+  });
 }
 
 function renderLibrarySection(body) {
@@ -874,12 +1308,26 @@ function renderLibrarySection(body) {
     document.getElementById("libSignInBtn").onclick = () => requireSignedIn(() => renderScreenBody());
     return;
   }
+  const filtered = state.libraryFilter === "all"
+    ? state.creations
+    : state.creations.filter((c) => c.kind === state.libraryFilter);
+
   body.innerHTML = `
     <div class="center-column">
+      <div class="chips-strip">
+        ${[
+          ["all", s.allChatsLabel],
+          ["website", s.tabWeb],
+          ["image", s.tabImage],
+          ["video", s.tabVideo],
+        ]
+          .map(([k, lbl]) => `<button class="pill-chip ${state.libraryFilter === k ? "selected" : ""}" data-lib-filter="${k}">${escapeHtml(lbl)}</button>`)
+          .join("")}
+      </div>
       ${
-        state.creations.length === 0
+        filtered.length === 0
           ? `<div class="apple-card"><p style="color:var(--text-muted)">${escapeHtml(s.noLibraryItems)}</p></div>`
-          : state.creations
+          : filtered
               .map(
                 (item) => `
               <div class="apple-card">
@@ -898,6 +1346,12 @@ function renderLibrarySection(body) {
       }
     </div>
   `;
+  body.querySelectorAll("[data-lib-filter]").forEach((b) => {
+    b.onclick = () => {
+      state.libraryFilter = b.getAttribute("data-lib-filter");
+      renderScreenBody();
+    };
+  });
   body.querySelectorAll("[data-open-web]").forEach((btn) => {
     btn.onclick = () => {
       const found = state.creations.find((c) => c.id === btn.getAttribute("data-open-web"));
@@ -1397,7 +1851,7 @@ function openSignInModal() {
         await signInWithPopup(state.auth, new GoogleAuthProvider());
         finishSuccess();
       } catch (e) {
-        errorMsg = e?.message || "Sign-in failed";
+        errorMsg = formatAuthError(e);
         draw();
       }
     };
@@ -1410,7 +1864,7 @@ function openSignInModal() {
           await signInWithPopup(state.auth, provider);
           finishSuccess();
         } catch (e) {
-          errorMsg = e?.message || "Sign-in failed";
+          errorMsg = formatAuthError(e);
           draw();
         }
       };
@@ -1438,7 +1892,7 @@ function openSignInModal() {
             await sendPasswordResetEmail(state.auth, em);
             showToast(s.resetEmailSent);
           } catch (e) {
-            errorMsg = e?.message || "Error";
+            errorMsg = formatAuthError(e);
             draw();
           }
         };
@@ -1456,7 +1910,7 @@ function openSignInModal() {
           }
           finishSuccess();
         } catch (e) {
-          errorMsg = e?.message || "Authentication failed";
+          errorMsg = formatAuthError(e);
           draw();
         }
       };
@@ -1467,6 +1921,7 @@ function openSignInModal() {
 
 function openSettingsModal() {
   const s = t();
+  const usage = usageForToday();
   const modal = document.getElementById("settingsModal");
   modal.classList.remove("hidden");
 
@@ -1476,6 +1931,24 @@ function openSettingsModal() {
         <h3>${escapeHtml(s.settingsTitle)}</h3>
         <button class="icon-btn" id="setCloseBtn">✕</button>
       </div>
+
+      ${
+        state.user
+          ? `<div class="apple-card">
+              <div class="row-between">
+                <strong>${escapeHtml(s.dailyCreditsTitle)}</strong>
+                <span class="upgrade-pill">${escapeHtml(usage.plan.toUpperCase())}</span>
+              </div>
+              <div style="font-size:0.88rem;display:grid;gap:4px;color:var(--text-muted)">
+                <div>${escapeHtml(s.chatCreditsLabel)}: ${Math.max(0, usage.chatLimit - usage.chatUsed)} / ${usage.chatLimit}</div>
+                <div>${escapeHtml(s.imageCreditsLabel)}: ${Math.max(0, usage.imageLimit - usage.imageUsed)} / ${usage.imageLimit}</div>
+                <div>${escapeHtml(s.videoCreditsLabel)}: ${Math.max(0, usage.videoLimit - usage.videoUsed)} / ${usage.videoLimit}</div>
+              </div>
+              <button class="tinted-btn" id="setOpenUpgradeBtn">${escapeHtml(s.upgradePageTitle)}</button>
+              ${state.isAdmin ? `<button class="primary-btn" id="setOpenAdminBtn">${escapeHtml(s.adminPanelTitle)}</button>` : ""}
+             </div>`
+          : ""
+      }
 
       <div class="apple-card">
         <strong>${escapeHtml(s.languageSetting)}</strong>
@@ -1502,6 +1975,16 @@ function openSettingsModal() {
   `;
 
   document.getElementById("setCloseBtn").onclick = () => modal.classList.add("hidden");
+  document.getElementById("setOpenUpgradeBtn")?.addEventListener("click", () => {
+    modal.classList.add("hidden");
+    state.section = "UPGRADE";
+    renderAll();
+  });
+  document.getElementById("setOpenAdminBtn")?.addEventListener("click", () => {
+    modal.classList.add("hidden");
+    state.section = "ADMIN";
+    renderAll();
+  });
   modal.querySelectorAll("[data-lang]").forEach((btn) => {
     btn.onclick = async () => {
       state.lang = btn.getAttribute("data-lang");
@@ -1554,6 +2037,7 @@ function openFirebaseSetupModal() {
       <p style="color:var(--text-muted);font-size:0.9rem">${escapeHtml(s.firebaseSetupDesc)}</p>
       <input id="fbApiKeyInp" class="field-input" placeholder="Web apiKey (from Firebase Console)"/>
       <input id="fbAppIdInp" class="field-input" placeholder="Web appId (e.g. 1:197618615495:web:...)"/>
+      <input id="fbRecaptchaInp" class="field-input" placeholder="reCAPTCHA v3 Web Site Key (optional for AI Logic)"/>
       <button id="fbSaveConfigBtn" class="primary-btn">${escapeHtml(s.saveSettings)}</button>
     </div>
   `;
@@ -1561,8 +2045,9 @@ function openFirebaseSetupModal() {
   document.getElementById("fbSaveConfigBtn").onclick = () => {
     const key = document.getElementById("fbApiKeyInp").value.trim();
     const appId = document.getElementById("fbAppIdInp").value.trim();
+    const recaptcha = document.getElementById("fbRecaptchaInp").value.trim();
     if (!key || !appId) return;
-    saveLocalFirebaseWebConfig(key, appId);
+    saveLocalFirebaseWebConfig(key, appId, recaptcha);
     location.reload();
   };
 }
