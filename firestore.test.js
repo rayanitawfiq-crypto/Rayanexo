@@ -234,23 +234,26 @@ test("Payment configs & billing settings admin-only writes, paymentOrders workfl
   await assertSucceeds(
     adminDb.collection("appConfig").doc("billing").set({
       iqdPerUsd: 1690,
-      proPriceUsd: 20,
-      ultraPriceUsd: 100,
-      telegramUrl: "https://t.me/rayanexo",
-      whatsappUrl: "https://wa.me/9647500000000",
+      starterPriceUsd: 20,
+      proPriceUsd: 45,
+      ultraPriceUsd: 99,
+      businessPriceUsd: 200,
+      telegramUrl: "https://t.me/+9647504852195",
+      whatsappUrl: "https://wa.me/9647504852195",
+      webPortalUrl: "https://gen-lang-client-0573799413.web.app/",
       updatedAt: past,
     })
   );
 
-  // Alice submits a valid pending payment order
+  // Alice submits a valid pending payment order for business
   await assertSucceeds(
     aliceDb.collection("paymentOrders").doc("ord_1").set({
       userId: ALICE_UID,
       userName: "Alice",
       userEmail: "alice@rayanexo.com",
-      planId: "ultra",
-      amountUsd: 100,
-      amountIqd: 169000,
+      planId: "business",
+      amountUsd: 200,
+      amountIqd: 338000,
       paymentMethodId: "fib",
       paymentMethodName: "First Iraq Bank (FIB)",
       screenshotBase64: "data_base64_receipt_sample",
@@ -289,6 +292,75 @@ test("Payment configs & billing settings admin-only writes, paymentOrders workfl
       reviewedBy: "rayanitawfiq@gmail.com",
       adminNote: "Verified FIB transfer",
       updatedAt: new Date(Date.now() - 50),
+    })
+  );
+});
+
+test("Published sites public Safari viewing, owner-only editing, and optional Firebase DB subcollection", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const past = new Date(Date.now() - 5000);
+
+  // Alice publishes a site WITH usesDatabase = true
+  await assertSucceeds(
+    aliceDb.collection("publishedSites").doc("site_db_1").set({
+      userId: ALICE_UID,
+      title: "Kurdish Coffee Shop",
+      prompt: "Build a coffee shop with bookings",
+      html: "<!DOCTYPE html><html><body><h1>Hi</h1></body></html>",
+      usesDatabase: true,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // Alice publishes a static site WITH usesDatabase = false
+  await assertSucceeds(
+    aliceDb.collection("publishedSites").doc("site_static_1").set({
+      userId: ALICE_UID,
+      title: "Static Portfolio",
+      prompt: "Portfolio",
+      html: "<!DOCTYPE html><html><body><h1>Portfolio</h1></body></html>",
+      usesDatabase: false,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // Public (Safari / unauthenticated) can GET single publishedSite by ID, but CANNOT list all publishedSites
+  await assertSucceeds(unauthDb.collection("publishedSites").doc("site_db_1").get());
+  await assertFails(unauthDb.collection("publishedSites").get());
+
+  // Bob cannot overwrite or delete Alice's publishedSite
+  await assertFails(
+    bobDb.collection("publishedSites").doc("site_db_1").update({
+      title: "Hacked",
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
+  await assertFails(bobDb.collection("publishedSites").doc("site_db_1").delete());
+
+  // Site with usesDatabase == true allows reading & writing data subcollection even for public visitors in Safari
+  await assertSucceeds(
+    unauthDb.collection("publishedSites").doc("site_db_1").collection("data").doc("row_1").set({
+      col: "bookings",
+      payload: JSON.stringify({ name: "Azad", guests: 2 }),
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+  await assertSucceeds(
+    unauthDb.collection("publishedSites").doc("site_db_1").collection("data").get()
+  );
+
+  // Site with usesDatabase == false denies data subcollection reads/writes
+  await assertFails(
+    unauthDb.collection("publishedSites").doc("site_static_1").collection("data").doc("row_1").set({
+      col: "bookings",
+      payload: "{}",
+      createdAt: past,
+      updatedAt: past,
     })
   );
 });

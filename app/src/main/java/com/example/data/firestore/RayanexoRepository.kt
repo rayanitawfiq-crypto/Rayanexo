@@ -10,6 +10,7 @@ import com.example.data.model.CreditKind
 import com.example.data.model.PaymentMethodConfig
 import com.example.data.model.PaymentOrder
 import com.example.data.model.SavedCreation
+import com.example.data.model.SubscriptionPlan
 import com.example.data.model.UserProfile
 import com.example.data.model.chatLimitForPlan
 import com.example.data.model.defaultPaymentConfigs
@@ -598,12 +599,15 @@ class RayanexoRepository(
         return try {
             val uid = requireUserId()
             check(uid == userId)
+            val safePlan = SubscriptionPlan.fromWire(planId)
+                .takeIf { it != SubscriptionPlan.FREE }
+                ?.wireValue ?: "pro"
             val docRef = db.collection("paymentOrders").document()
             val payload = mapOf<String, Any>(
                 "userId" to uid,
                 "userName" to userName.trim().ifBlank { "Creator" }.take(100),
                 "userEmail" to userEmail.trim().take(160),
-                "planId" to if (planId == "ultra") "ultra" else "pro",
+                "planId" to safePlan,
                 "amountUsd" to amountUsd.coerceIn(1L, 10000L),
                 "amountIqd" to amountIqd.coerceIn(1000L, 50000000L),
                 "paymentMethodId" to paymentMethodId,
@@ -631,6 +635,9 @@ class RayanexoRepository(
             val reviewer = (auth.currentUser?.email ?: uid).take(160)
             val orderRef = db.collection("paymentOrders").document(order.id)
             val userRef = db.collection("users").document(order.userId)
+            val approvedPlan = SubscriptionPlan.fromWire(order.planId)
+                .takeIf { it != SubscriptionPlan.FREE }
+                ?.wireValue ?: "pro"
 
             val batch = db.batch()
             batch.update(
@@ -645,7 +652,7 @@ class RayanexoRepository(
             batch.update(
                 userRef,
                 mapOf(
-                    "plan" to if (order.planId == "ultra") "ultra" else "pro",
+                    "plan" to approvedPlan,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             )
@@ -714,12 +721,16 @@ class RayanexoRepository(
         val path = "appConfig/billing"
         return try {
             requireUserId()
+            val eff = settings.effective()
             val payload = mapOf<String, Any>(
-                "iqdPerUsd" to settings.iqdPerUsd.coerceIn(100L, 100000L),
-                "proPriceUsd" to settings.proPriceUsd.coerceIn(1L, 10000L),
-                "ultraPriceUsd" to settings.ultraPriceUsd.coerceIn(1L, 10000L),
-                "telegramUrl" to settings.telegramUrl.trim().take(250),
-                "whatsappUrl" to settings.whatsappUrl.trim().take(250),
+                "iqdPerUsd" to eff.iqdPerUsd.coerceIn(100L, 100000L),
+                "starterPriceUsd" to (eff.starterPriceUsd ?: 20L).coerceIn(1L, 10000L),
+                "proPriceUsd" to eff.proPriceUsd.coerceIn(1L, 10000L),
+                "ultraPriceUsd" to eff.ultraPriceUsd.coerceIn(1L, 10000L),
+                "businessPriceUsd" to (eff.businessPriceUsd ?: 200L).coerceIn(1L, 10000L),
+                "telegramUrl" to eff.telegramUrl.trim().take(250),
+                "whatsappUrl" to eff.whatsappUrl.trim().take(250),
+                "webPortalUrl" to eff.webPortalUrl.trim().take(300),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             db.collection("appConfig").document("billing").set(payload).await()
@@ -730,5 +741,136 @@ class RayanexoRepository(
             handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
+    }
+
+    suspend fun publishWebsite(
+        userId: String,
+        existingSiteId: String?,
+        title: String,
+        prompt: String,
+        html: String,
+        usesDatabase: Boolean
+    ): Result<String> {
+        val colPath = "publishedSites"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId)
+            val safeTitle = title.trim().ifBlank { "Rayanexo Site" }.take(140)
+            val safePrompt = prompt.trim().ifBlank { "Website" }.take(4000)
+            val safeHtml = html.take(450000)
+
+            val docRef = if (!existingSiteId.isNullOrBlank()) {
+                db.collection(colPath).document(existingSiteId)
+            } else {
+                db.collection(colPath).document()
+            }
+
+            if (!existingSiteId.isNullOrBlank()) {
+                val updated = runCatching {
+                    docRef.update(
+                        mapOf(
+                            "title" to safeTitle,
+                            "prompt" to safePrompt,
+                            "html" to safeHtml,
+                            "usesDatabase" to usesDatabase,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
+                if (updated.isFailure) {
+                    docRef.set(
+                        mapOf(
+                            "userId" to uid,
+                            "title" to safeTitle,
+                            "prompt" to safePrompt,
+                            "html" to safeHtml,
+                            "usesDatabase" to usesDatabase,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
+            } else {
+                docRef.set(
+                    mapOf(
+                        "userId" to uid,
+                        "title" to safeTitle,
+                        "prompt" to safePrompt,
+                        "html" to safeHtml,
+                        "usesDatabase" to usesDatabase,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, colPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun querySiteData(siteId: String, colName: String): List<Pair<String, String>> {
+        val col = colName.trim().ifBlank { "items" }.take(64)
+        val snap = db.collection("publishedSites")
+            .document(siteId)
+            .collection("data")
+            .whereEqualTo("col", col)
+            .limit(100)
+            .get()
+            .await()
+        return snap.documents
+            .sortedByDescending { it.getTimestamp("createdAt")?.seconds ?: 0L }
+            .mapNotNull { doc ->
+                val payload = doc.getString("payload") ?: return@mapNotNull null
+                doc.id to payload
+            }
+    }
+
+    suspend fun addSiteData(siteId: String, colName: String, payloadJson: String): String {
+        val col = colName.trim().ifBlank { "items" }.take(64)
+        val docRef = db.collection("publishedSites").document(siteId).collection("data").document()
+        docRef.set(
+            mapOf(
+                "col" to col,
+                "payload" to payloadJson.take(50000),
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+        return docRef.id
+    }
+
+    suspend fun updateSiteData(siteId: String, docId: String, colName: String, payloadJson: String) {
+        val col = colName.trim().ifBlank { "items" }.take(64)
+        val docRef = db.collection("publishedSites").document(siteId).collection("data").document(docId)
+        val mergedJson = try {
+            val snap = docRef.get().await()
+            val prev = snap.getString("payload")?.let { org.json.JSONObject(it) } ?: org.json.JSONObject()
+            val patch = org.json.JSONObject(payloadJson)
+            val keys = patch.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                prev.put(k, patch.get(k))
+            }
+            prev.toString()
+        } catch (_: Exception) {
+            payloadJson
+        }
+        docRef.update(
+            mapOf(
+                "col" to col,
+                "payload" to mergedJson.take(50000),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+    }
+
+    suspend fun deleteSiteData(siteId: String, docId: String) {
+        db.collection("publishedSites").document(siteId).collection("data").document(docId)
+            .delete()
+            .await()
     }
 }

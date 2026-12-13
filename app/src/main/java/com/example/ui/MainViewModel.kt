@@ -25,6 +25,7 @@ import com.example.data.model.PaymentMethodConfig
 import com.example.data.model.PaymentOrder
 import com.example.data.model.REQUEST_COOLDOWN_MS
 import com.example.data.model.SavedCreation
+import com.example.data.model.SubscriptionPlan
 import com.example.data.model.UserProfile
 import com.example.data.model.VideoStoryboardPlan
 import com.example.data.model.defaultPaymentConfigs
@@ -86,6 +87,32 @@ data class GeneratedVideoResult(
     val duration: String,
     val aspectRatio: String,
     val style: String
+)
+
+data class WebsiteStudioMessage(
+    val id: String,
+    val role: String,
+    val content: String,
+    val usesDatabase: Boolean = false
+)
+
+enum class BuildStepStatus {
+    PENDING,
+    ACTIVE,
+    DONE
+}
+
+enum class WebsiteStepKey {
+    UNDERSTAND,
+    DESIGN,
+    BUILD,
+    DB,
+    READY
+}
+
+data class WebsiteBuildStep(
+    val key: WebsiteStepKey,
+    val status: BuildStepStatus
 )
 
 class MainViewModel(
@@ -258,6 +285,18 @@ class MainViewModel(
     val websiteState: StateFlow<GenerationUiState<String>> = _websiteState.asStateFlow()
     private val _websitePrompt = MutableStateFlow("")
     val websitePrompt: StateFlow<String> = _websitePrompt.asStateFlow()
+    private val _websiteMessages = MutableStateFlow<List<WebsiteStudioMessage>>(emptyList())
+    val websiteMessages: StateFlow<List<WebsiteStudioMessage>> = _websiteMessages.asStateFlow()
+    private val _websiteBuildSteps = MutableStateFlow<List<WebsiteBuildStep>>(emptyList())
+    val websiteBuildSteps: StateFlow<List<WebsiteBuildStep>> = _websiteBuildSteps.asStateFlow()
+    private val _websiteUseDatabase = MutableStateFlow(false)
+    val websiteUseDatabase: StateFlow<Boolean> = _websiteUseDatabase.asStateFlow()
+    private val _publishedSiteId = MutableStateFlow<String?>(null)
+    val publishedSiteId: StateFlow<String?> = _publishedSiteId.asStateFlow()
+    private val _publishedSiteUrl = MutableStateFlow("")
+    val publishedSiteUrl: StateFlow<String> = _publishedSiteUrl.asStateFlow()
+    private val _isPublishingWebsite = MutableStateFlow(false)
+    val isPublishingWebsite: StateFlow<Boolean> = _isPublishingWebsite.asStateFlow()
 
     // Image Create state
     private val _imageState = MutableStateFlow<GenerationUiState<GeneratedImageItem>>(GenerationUiState.Idle)
@@ -317,6 +356,11 @@ class MainViewModel(
             _videoState.value = GenerationUiState.Idle
             _websiteState.value = GenerationUiState.Idle
             _websitePrompt.value = ""
+            _websiteMessages.value = emptyList()
+            _websiteBuildSteps.value = emptyList()
+            _publishedSiteId.value = null
+            _publishedSiteUrl.value = ""
+            _isPublishingWebsite.value = false
         }
     }
 
@@ -453,12 +497,14 @@ class MainViewModel(
                 )
 
                 var finalReply = ""
+                val userContext = buildAskUserContext()
                 aiRepository.streamChatReply(
                     modelOption = modelOption,
                     historyMessages = existingHistory,
                     userPrompt = effectivePrompt,
                     attachedBitmap = attachedBitmap,
-                    attachedFileText = attachedFileText
+                    attachedFileText = attachedFileText,
+                    userContextInstruction = userContext
                 ).collect { accumulated ->
                     finalReply = accumulated
                     _chatStreamingText.value = accumulated
@@ -515,11 +561,91 @@ class MainViewModel(
         }
     }
 
+    private fun buildAskUserContext(): String {
+        val profile = userProfile.value
+        val firebaseUser = Firebase.auth.currentUser
+        val effBilling = billingSettings.value.effective()
+        val activeLang = AppLanguage.fromCode(
+            profile?.preferredLanguage ?: prefs?.getString("pref_lang", "en")
+        )
+        val plan = SubscriptionPlan.fromWire(profile?.plan)
+        val today = repository.currentUtcDateString()
+        val sameDay = profile?.dailyDate == today
+        val chatUsed = if (sameDay) (profile?.chatUsedToday ?: 0L) else 0L
+        val imgUsed = if (sameDay) (profile?.imageUsedToday ?: 0L) else 0L
+        val vidUsed = if (sameDay) (profile?.videoUsedToday ?: 0L) else 0L
+
+        val chatRem = (plan.chatLimit - chatUsed).coerceAtLeast(0L)
+        val imgRem = (plan.imageLimit - imgUsed).coerceAtLeast(0L)
+        val vidRem = (plan.videoLimit - vidUsed).coerceAtLeast(0L)
+
+        val userName = profile?.name?.ifBlank { firebaseUser?.displayName.orEmpty() }
+            ?.ifBlank { "Creator" } ?: firebaseUser?.displayName?.ifBlank { "Creator" } ?: "Guest"
+        val userEmail = profile?.email?.ifBlank { firebaseUser?.email.orEmpty() }
+            ?: firebaseUser?.email.orEmpty().ifBlank { "Not signed in" }
+
+        return buildString {
+            appendLine("CURRENT USER CONTEXT (answer accurately when asked about their account, name, plan, or credits):")
+            appendLine("- User Name: $userName")
+            appendLine("- User Email: $userEmail")
+            appendLine("- Active App Language: ${activeLang.nativeLabel} (${activeLang.code})")
+            appendLine("- Active Subscription Plan: ${plan.wireValue.uppercase()}")
+            appendLine("- Remaining Daily Credits Today: Chat Prompts = $chatRem/${plan.chatLimit}, Images = $imgRem/${plan.imageLimit}, Video Credits = $vidRem/${plan.videoLimit}")
+            appendLine()
+            appendLine("RAYANEXO APP FEATURES & PLANS:")
+            appendLine("- Sections: Ask Anything (AI Chat with file & image attachments), Images (AI image generation), Videos (720p storyboard planner + keyframe), Website Studio (step-by-step interactive website builder with fullscreen zoom preview, optional Firebase Database support, and live public Safari/browser Publish link), Library, and Plans & Upgrade.")
+            appendLine("- Monthly Plans: Free ($0: 20 chat, 3 images, 50 video), Starter ($${effBilling.starterPriceUsd ?: 20}: 150 chat, 20 images, 250 video), Pro ($${effBilling.proPriceUsd}: 400 chat, 50 images, 600 video), Ultra ($${effBilling.ultraPriceUsd}: 1000 chat, 120 images, 1500 video), Business ($${effBilling.businessPriceUsd ?: 200}: 2500 chat, 300 images, 3500 video), and Custom (custom pricing & limits via Telegram support: ${effBilling.telegramUrl}).")
+        }
+    }
+
+    fun toggleWebsiteDatabase() {
+        _websiteUseDatabase.value = !_websiteUseDatabase.value
+    }
+
+    fun startNewWebsite() {
+        _websiteState.value = GenerationUiState.Idle
+        _websitePrompt.value = ""
+        _websiteMessages.value = emptyList()
+        _websiteBuildSteps.value = emptyList()
+        _publishedSiteId.value = null
+        _publishedSiteUrl.value = ""
+        _isPublishingWebsite.value = false
+    }
+
+    private fun initialBuildSteps(useDb: Boolean): List<WebsiteBuildStep> = buildList {
+        add(WebsiteBuildStep(WebsiteStepKey.UNDERSTAND, BuildStepStatus.ACTIVE))
+        add(WebsiteBuildStep(WebsiteStepKey.DESIGN, BuildStepStatus.PENDING))
+        add(WebsiteBuildStep(WebsiteStepKey.BUILD, BuildStepStatus.PENDING))
+        if (useDb) add(WebsiteBuildStep(WebsiteStepKey.DB, BuildStepStatus.PENDING))
+        add(WebsiteBuildStep(WebsiteStepKey.READY, BuildStepStatus.PENDING))
+    }
+
+    private fun advanceStepsByLength(steps: List<WebsiteBuildStep>, charCount: Int): List<WebsiteBuildStep> {
+        val hasDb = steps.any { it.key == WebsiteStepKey.DB }
+        val activeIdx = when {
+            charCount < 250 -> 0
+            charCount < 1400 -> 1
+            charCount < 4200 -> 2
+            hasDb -> 3
+            else -> 2
+        }
+        return steps.mapIndexed { idx, step ->
+            val st = when {
+                idx < activeIdx -> BuildStepStatus.DONE
+                idx == activeIdx -> BuildStepStatus.ACTIVE
+                else -> BuildStepStatus.PENDING
+            }
+            step.copy(status = st)
+        }
+    }
+
     fun generateOrUpdateWebsite(
         prompt: String,
         isFollowUpEdit: Boolean,
         rateLimitMsg: String,
-        dailyLimitMsg: String
+        dailyLimitMsg: String,
+        changesLabel: String = "Updated website",
+        readyLabel: String = "Ready"
     ) {
         val cleanPrompt = prompt.trim()
         if (cleanPrompt.isEmpty()) return
@@ -531,16 +657,30 @@ class MainViewModel(
         val currentHtml = if (isFollowUpEdit) {
             (_websiteState.value as? GenerationUiState.Success)?.data
         } else null
+        val useDb = _websiteUseDatabase.value
+        val historyText = _websiteMessages.value
+            .takeLast(6)
+            .joinToString("\n") { m ->
+                "${if (m.role == "user") "User request" else "Changes made"}: ${m.content}"
+            }
 
         viewModelScope.launch {
             val uid = awaitUserReady() ?: return@launch
             _websitePrompt.value = cleanPrompt
-            _websiteState.value = GenerationUiState.Loading("Generating HTML/CSS/JS...")
+            _websiteMessages.value = _websiteMessages.value + WebsiteStudioMessage(
+                id = "wuser_${System.currentTimeMillis()}",
+                role = "user",
+                content = cleanPrompt,
+                usesDatabase = useDb
+            )
+            _websiteBuildSteps.value = initialBuildSteps(useDb)
+            _websiteState.value = GenerationUiState.Loading("Building website...")
 
             try {
                 val creditRes = repository.consumeCredit(uid, CreditKind.CHAT)
                 if (creditRes.isFailure) {
                     val err = creditRes.exceptionOrNull()
+                    _websiteBuildSteps.value = emptyList()
                     _websiteState.value = GenerationUiState.Error(
                         if (err is DailyLimitExceededException) dailyLimitMsg else (err?.message ?: "Credit check failed")
                     )
@@ -548,21 +688,44 @@ class MainViewModel(
                 }
 
                 var finalHtml = ""
-                aiRepository.streamWebsiteHtml(cleanPrompt, currentHtml).collect { partial ->
+                aiRepository.streamWebsiteHtml(
+                    prompt = cleanPrompt,
+                    existingHtml = currentHtml,
+                    usesDatabase = useDb,
+                    studioHistoryContext = historyText
+                ).collect { partial ->
                     finalHtml = partial
                     _websiteState.value = GenerationUiState.Streaming(partial)
+                    _websiteBuildSteps.value = advanceStepsByLength(_websiteBuildSteps.value, partial.length)
                 }
                 if (finalHtml.isNotBlank()) {
+                    _websiteBuildSteps.value = _websiteBuildSteps.value.map { it.copy(status = BuildStepStatus.DONE) }
+                    val extractedTitle = Regex("<title[^>]*>([^<]+)</title>", RegexOption.IGNORE_CASE)
+                        .find(finalHtml)?.groupValues?.getOrNull(1)?.trim()?.take(60)
+                    val summaryText = if (isFollowUpEdit) {
+                        "$changesLabel: $cleanPrompt"
+                    } else {
+                        "${extractedTitle ?: "Website"} — $readyLabel"
+                    }
+                    _websiteMessages.value = _websiteMessages.value + WebsiteStudioMessage(
+                        id = "wmodel_${System.currentTimeMillis()}",
+                        role = "model",
+                        content = summaryText,
+                        usesDatabase = useDb
+                    )
                     _websiteState.value = GenerationUiState.Success(finalHtml)
                 } else {
+                    _websiteBuildSteps.value = emptyList()
                     _websiteState.value = GenerationUiState.Error("Generated website was empty.")
                 }
             } catch (e: TimeoutCancellationException) {
+                _websiteBuildSteps.value = emptyList()
                 _websiteState.value = GenerationUiState.Error("Website generation timed out. Please retry.")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Website generation error", e)
+                _websiteBuildSteps.value = emptyList()
                 _websiteState.value = GenerationUiState.Error(e.localizedMessage ?: "Failed to build website.")
             }
         }
@@ -570,6 +733,21 @@ class MainViewModel(
 
     fun loadWebsiteFromLibrary(creation: SavedCreation) {
         _websitePrompt.value = creation.prompt
+        _websiteMessages.value = listOf(
+            WebsiteStudioMessage(
+                id = "wlib_u_${System.currentTimeMillis()}",
+                role = "user",
+                content = creation.prompt.ifBlank { creation.title }
+            ),
+            WebsiteStudioMessage(
+                id = "wlib_m_${System.currentTimeMillis()}",
+                role = "model",
+                content = creation.title.ifBlank { "Website" }
+            )
+        )
+        _websiteBuildSteps.value = emptyList()
+        _publishedSiteId.value = null
+        _publishedSiteUrl.value = ""
         _websiteState.value = GenerationUiState.Success(creation.content)
     }
 
@@ -590,6 +768,144 @@ class MainViewModel(
             } else {
                 _bannerMessage.value = res.exceptionOrNull()?.message
             }
+        }
+    }
+
+    fun publishCurrentWebsite(readyMsg: String) {
+        val html = (_websiteState.value as? GenerationUiState.Success)?.data
+            ?: (_websiteState.value as? GenerationUiState.Streaming)?.partialText
+            ?: return
+        if (_isPublishingWebsite.value) return
+        viewModelScope.launch {
+            val uid = awaitUserReady() ?: return@launch
+            _isPublishingWebsite.value = true
+            try {
+                val promptText = _websitePrompt.value.ifBlank {
+                    _websiteMessages.value.lastOrNull { it.role == "user" }?.content ?: "Rayanexo Site"
+                }
+                val titleText = Regex("<title[^>]*>([^<]+)</title>", RegexOption.IGNORE_CASE)
+                    .find(html)?.groupValues?.getOrNull(1)?.trim()?.take(120)
+                    ?: promptText.take(80)
+                val existingId = _publishedSiteId.value
+                val res = repository.publishWebsite(
+                    userId = uid,
+                    existingSiteId = existingId,
+                    title = titleText,
+                    prompt = promptText,
+                    html = html,
+                    usesDatabase = _websiteUseDatabase.value
+                )
+                if (res.isSuccess) {
+                    val siteId = res.getOrThrow()
+                    val portalBase = billingSettings.value.effective().webPortalUrl
+                        .substringBefore("?")
+                        .trimEnd('/')
+                    _publishedSiteId.value = siteId
+                    _publishedSiteUrl.value = "$portalBase/?site=$siteId"
+                    if (existingId == null) {
+                        repository.saveCreation(
+                            userId = uid,
+                            kind = CreationKind.WEBSITE,
+                            title = titleText.take(80),
+                            prompt = promptText.take(200),
+                            content = html
+                        )
+                    }
+                    _bannerMessage.value = readyMsg
+                } else {
+                    _bannerMessage.value = res.exceptionOrNull()?.localizedMessage ?: "Publish failed"
+                }
+            } finally {
+                _isPublishingWebsite.value = false
+            }
+        }
+    }
+
+    suspend fun executeSiteDbOperation(
+        siteId: String,
+        op: String,
+        col: String,
+        docId: String,
+        jsonPayload: String
+    ): String {
+        return try {
+            val safeCol = col.trim().ifBlank { "items" }.take(64)
+            val resolvedId = _publishedSiteId.value ?: siteId
+            if (resolvedId.isBlank() || resolvedId == "__draft__") {
+                val lsKey = "draft_site_db_$safeCol"
+                val arr = try {
+                    JSONArray(prefs?.getString(lsKey, "[]") ?: "[]")
+                } catch (_: Exception) {
+                    JSONArray()
+                }
+                when (op) {
+                    "getAll" -> JSONObject().put("ok", true).put("result", arr).toString()
+                    "add" -> {
+                        val obj = try { JSONObject(jsonPayload) } catch (_: Exception) { JSONObject() }
+                        val newId = "d_${System.currentTimeMillis().toString(36)}"
+                        obj.put("id", newId)
+                        val updated = JSONArray().apply {
+                            put(obj)
+                            for (i in 0 until arr.length()) put(arr.get(i))
+                        }
+                        prefs?.edit()?.putString(lsKey, updated.toString())?.apply()
+                        JSONObject().put("ok", true).put("result", obj).toString()
+                    }
+                    "update" -> {
+                        val patch = try { JSONObject(jsonPayload) } catch (_: Exception) { JSONObject() }
+                        val updated = JSONArray()
+                        for (i in 0 until arr.length()) {
+                            val item = arr.optJSONObject(i) ?: continue
+                            if (item.optString("id") == docId) {
+                                patch.keys().forEach { k -> item.put(k, patch.get(k)) }
+                            }
+                            updated.put(item)
+                        }
+                        prefs?.edit()?.putString(lsKey, updated.toString())?.apply()
+                        JSONObject().put("ok", true).put("result", true).toString()
+                    }
+                    "remove" -> {
+                        val updated = JSONArray()
+                        for (i in 0 until arr.length()) {
+                            val item = arr.optJSONObject(i) ?: continue
+                            if (item.optString("id") != docId) updated.put(item)
+                        }
+                        prefs?.edit()?.putString(lsKey, updated.toString())?.apply()
+                        JSONObject().put("ok", true).put("result", true).toString()
+                    }
+                    else -> JSONObject().put("ok", true).put("result", JSONObject.NULL).toString()
+                }
+            } else {
+                when (op) {
+                    "getAll" -> {
+                        val rows = repository.querySiteData(resolvedId, safeCol)
+                        val arr = JSONArray()
+                        rows.forEach { (id, payload) ->
+                            val obj = try { JSONObject(payload) } catch (_: Exception) { JSONObject() }
+                            obj.put("id", id)
+                            arr.put(obj)
+                        }
+                        JSONObject().put("ok", true).put("result", arr).toString()
+                    }
+                    "add" -> {
+                        val obj = try { JSONObject(jsonPayload) } catch (_: Exception) { JSONObject() }
+                        val newId = repository.addSiteData(resolvedId, safeCol, obj.toString())
+                        obj.put("id", newId)
+                        JSONObject().put("ok", true).put("result", obj).toString()
+                    }
+                    "update" -> {
+                        repository.updateSiteData(resolvedId, docId, safeCol, jsonPayload)
+                        JSONObject().put("ok", true).put("result", true).toString()
+                    }
+                    "remove" -> {
+                        repository.deleteSiteData(resolvedId, docId)
+                        JSONObject().put("ok", true).put("result", true).toString()
+                    }
+                    else -> JSONObject().put("ok", true).put("result", JSONObject.NULL).toString()
+                }
+            }
+        } catch (e: Exception) {
+            JSONObject().put("ok", false).put("error", e.message ?: "Database error").toString()
         }
     }
 

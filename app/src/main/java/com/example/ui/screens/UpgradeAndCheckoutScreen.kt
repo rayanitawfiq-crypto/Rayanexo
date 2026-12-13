@@ -101,6 +101,7 @@ fun UpgradeAndCheckoutScreen(
     val userOrders by viewModel.userPaymentOrders.collectAsStateWithLifecycle()
     val isSubmittingOrder by viewModel.isSubmittingOrder.collectAsStateWithLifecycle()
 
+    val effBilling = remember(billingSettings) { billingSettings.effective() }
     val currentPlan = SubscriptionPlan.fromWire(userProfile?.plan)
     var planPendingCheckout by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -152,8 +153,10 @@ fun UpgradeAndCheckoutScreen(
                 Text(
                     text = when (currentPlan) {
                         SubscriptionPlan.FREE -> strings.freePlanTitle
+                        SubscriptionPlan.STARTER -> strings.starterPlanTitle
                         SubscriptionPlan.PRO -> strings.proPlanTitle
                         SubscriptionPlan.ULTRA -> strings.ultraPlanTitle
+                        SubscriptionPlan.BUSINESS -> strings.businessPlanTitle
                     },
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -172,7 +175,7 @@ fun UpgradeAndCheckoutScreen(
         ) {
             // Exchange Rate Banner ($100 = 169,000 IQD)
             item(key = "rate_banner") {
-                val hundredUsdIqd = BillingImageUtils.formatIqd(100L * billingSettings.iqdPerUsd)
+                val hundredUsdIqd = BillingImageUtils.formatIqd(100L * effBilling.iqdPerUsd)
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
@@ -220,10 +223,38 @@ fun UpgradeAndCheckoutScreen(
                 )
             }
 
-            // 2. PRO PLAN CARD
+            // 2. STARTER PLAN CARD ($20)
+            item(key = "plan_starter") {
+                val starterUsd = effBilling.priceUsdFor(SubscriptionPlan.STARTER)
+                val starterIqd = starterUsd * effBilling.iqdPerUsd
+                PlanTierCard(
+                    title = strings.starterPlanTitle,
+                    usdPrice = starterUsd,
+                    iqdPrice = starterIqd,
+                    perMonthLabel = strings.perMonth,
+                    iqdCurrencyLabel = strings.iqdCurrency,
+                    bullets = listOf(
+                        "${SubscriptionPlan.STARTER.chatLimit} ${strings.chatCreditsLabel}",
+                        "${SubscriptionPlan.STARTER.imageLimit} ${strings.imageCreditsLabel}",
+                        "${SubscriptionPlan.STARTER.videoLimit} ${strings.videoCreditsLabel}"
+                    ),
+                    isCurrent = currentPlan == SubscriptionPlan.STARTER,
+                    highlighted = false,
+                    ctaLabel = if (!isSignedIn) strings.signInToBuy else if (currentPlan == SubscriptionPlan.STARTER) strings.currentPlanBadge else strings.choosePlan,
+                    onClick = if (currentPlan == SubscriptionPlan.STARTER) null else {
+                        {
+                            val launchCheckout = { planPendingCheckout = SubscriptionPlan.STARTER.wireValue }
+                            if (isSignedIn) launchCheckout() else onRequireSignIn(launchCheckout)
+                        }
+                    },
+                    modifier = Modifier.testTag("plan_card_starter")
+                )
+            }
+
+            // 3. PRO PLAN CARD ($45)
             item(key = "plan_pro") {
-                val proUsd = billingSettings.proPriceUsd
-                val proIqd = proUsd * billingSettings.iqdPerUsd
+                val proUsd = effBilling.priceUsdFor(SubscriptionPlan.PRO)
+                val proIqd = proUsd * effBilling.iqdPerUsd
                 PlanTierCard(
                     title = strings.proPlanTitle,
                     usdPrice = proUsd,
@@ -248,10 +279,10 @@ fun UpgradeAndCheckoutScreen(
                 )
             }
 
-            // 3. ULTRA PLAN CARD
+            // 4. ULTRA PLAN CARD ($99)
             item(key = "plan_ultra") {
-                val ultraUsd = billingSettings.ultraPriceUsd
-                val ultraIqd = ultraUsd * billingSettings.iqdPerUsd
+                val ultraUsd = effBilling.priceUsdFor(SubscriptionPlan.ULTRA)
+                val ultraIqd = ultraUsd * effBilling.iqdPerUsd
                 PlanTierCard(
                     title = strings.ultraPlanTitle,
                     usdPrice = ultraUsd,
@@ -276,6 +307,88 @@ fun UpgradeAndCheckoutScreen(
                 )
             }
 
+            // 5. BUSINESS PLAN CARD ($200)
+            item(key = "plan_business") {
+                val bizUsd = effBilling.priceUsdFor(SubscriptionPlan.BUSINESS)
+                val bizIqd = bizUsd * effBilling.iqdPerUsd
+                PlanTierCard(
+                    title = strings.businessPlanTitle,
+                    usdPrice = bizUsd,
+                    iqdPrice = bizIqd,
+                    perMonthLabel = strings.perMonth,
+                    iqdCurrencyLabel = strings.iqdCurrency,
+                    bullets = listOf(
+                        "${SubscriptionPlan.BUSINESS.chatLimit} ${strings.chatCreditsLabel}",
+                        "${SubscriptionPlan.BUSINESS.imageLimit} ${strings.imageCreditsLabel}",
+                        "${SubscriptionPlan.BUSINESS.videoLimit} ${strings.videoCreditsLabel}"
+                    ),
+                    isCurrent = currentPlan == SubscriptionPlan.BUSINESS,
+                    highlighted = false,
+                    ctaLabel = if (!isSignedIn) strings.signInToBuy else if (currentPlan == SubscriptionPlan.BUSINESS) strings.currentPlanBadge else strings.choosePlan,
+                    onClick = if (currentPlan == SubscriptionPlan.BUSINESS) null else {
+                        {
+                            val launchCheckout = { planPendingCheckout = SubscriptionPlan.BUSINESS.wireValue }
+                            if (isSignedIn) launchCheckout() else onRequireSignIn(launchCheckout)
+                        }
+                    },
+                    modifier = Modifier.testTag("plan_card_business")
+                )
+            }
+
+            // 6. CUSTOM PLAN CARD (Contact Support)
+            item(key = "plan_custom") {
+                AppleGroupedSurface(modifier = Modifier.testTag("plan_card_custom")) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SupportAgent,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Text(
+                                text = strings.customPlanTitle,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Text(
+                                text = strings.customPlanPriceLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = strings.customPlanDesc,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    ApplePrimaryButton(
+                        onClick = { ShareUtils.openWebUrl(context, effBilling.telegramUrl) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("custom_plan_support_button")
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(strings.contactSupportAction, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+
             // Contact Support Section (Telegram + WhatsApp)
             item(key = "contact_support") {
                 SupportPurchaseCard(
@@ -283,8 +396,8 @@ fun UpgradeAndCheckoutScreen(
                     desc = strings.contactSupportDesc,
                     telegramLabel = strings.chatTelegram,
                     whatsappLabel = strings.chatWhatsapp,
-                    onTelegram = { ShareUtils.openWebUrl(context, billingSettings.telegramUrl) },
-                    onWhatsapp = { ShareUtils.openWebUrl(context, billingSettings.whatsappUrl) }
+                    onTelegram = { ShareUtils.openWebUrl(context, effBilling.telegramUrl) },
+                    onWhatsapp = { ShareUtils.openWebUrl(context, effBilling.whatsappUrl) }
                 )
             }
 
@@ -311,16 +424,22 @@ fun UpgradeAndCheckoutScreen(
     val selectedPlanWire = planPendingCheckout
     if (selectedPlanWire != null) {
         val planObj = SubscriptionPlan.fromWire(selectedPlanWire)
-        val usd = if (planObj == SubscriptionPlan.ULTRA) billingSettings.ultraPriceUsd else billingSettings.proPriceUsd
-        val iqd = usd * billingSettings.iqdPerUsd
-        val planLabel = if (planObj == SubscriptionPlan.ULTRA) strings.ultraPlanTitle else strings.proPlanTitle
+        val usd = effBilling.priceUsdFor(planObj)
+        val iqd = usd * effBilling.iqdPerUsd
+        val planLabel = when (planObj) {
+            SubscriptionPlan.STARTER -> strings.starterPlanTitle
+            SubscriptionPlan.PRO -> strings.proPlanTitle
+            SubscriptionPlan.ULTRA -> strings.ultraPlanTitle
+            SubscriptionPlan.BUSINESS -> strings.businessPlanTitle
+            SubscriptionPlan.FREE -> strings.freePlanTitle
+        }
 
         CheckoutBottomSheet(
             planTitle = planLabel,
             amountUsd = usd,
             amountIqd = iqd,
             methods = enabledMethods,
-            billingSettings = billingSettings,
+            billingSettings = effBilling,
             isSubmitting = isSubmittingOrder,
             onDismiss = { planPendingCheckout = null },
             onSubmitOrder = { method, screenshotB64, note ->

@@ -565,8 +565,10 @@ fun SettingsModalSheet(
     val activePlan = SubscriptionPlan.fromWire(userProfile?.plan)
     val activePlanLabel = when (activePlan) {
         SubscriptionPlan.FREE -> strings.freePlanTitle
+        SubscriptionPlan.STARTER -> strings.starterPlanTitle
         SubscriptionPlan.PRO -> strings.proPlanTitle
         SubscriptionPlan.ULTRA -> strings.ultraPlanTitle
+        SubscriptionPlan.BUSINESS -> strings.businessPlanTitle
     }
     val chatLimit = chatLimitForPlan(userProfile?.plan)
     val imageLimit = imageLimitForPlan(userProfile?.plan)
@@ -756,7 +758,7 @@ fun SettingsModalSheet(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         AppleTintedPillButton(
-                            onClick = { ShareUtils.openWebUrl(context, "https://${strings.brandDomain}") }
+                            onClick = { ShareUtils.openWebUrl(context, com.example.data.model.DEFAULT_WEB_PORTAL_URL) }
                         ) {
                             Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))

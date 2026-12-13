@@ -11,6 +11,9 @@ const val FREE_DAILY_IMAGE_LIMIT = 3L
 const val FREE_DAILY_VIDEO_LIMIT = 50L
 const val REQUEST_COOLDOWN_MS = 2000L
 const val ADMIN_PRIMARY_EMAIL = "rayanitawfiq@gmail.com"
+const val DEFAULT_TELEGRAM_URL = "https://t.me/+9647504852195"
+const val DEFAULT_WHATSAPP_URL = "https://wa.me/9647504852195"
+const val DEFAULT_WEB_PORTAL_URL = "https://gen-lang-client-0573799413.web.app"
 
 enum class SubscriptionPlan(
     val wireValue: String,
@@ -20,8 +23,10 @@ enum class SubscriptionPlan(
     val defaultUsd: Long
 ) {
     FREE("free", 20L, 3L, 50L, 0L),
-    PRO("pro", 250L, 35L, 350L, 20L),
-    ULTRA("ultra", 2000L, 200L, 2000L, 100L);
+    STARTER("starter", 150L, 20L, 250L, 20L),
+    PRO("pro", 400L, 50L, 600L, 45L),
+    ULTRA("ultra", 1000L, 120L, 1500L, 99L),
+    BUSINESS("business", 2500L, 300L, 3500L, 200L);
 
     companion object {
         fun fromWire(value: String?): SubscriptionPlan =
@@ -171,6 +176,19 @@ data class SavedCreation(
 
 @Keep
 @IgnoreExtraProperties
+data class PublishedSite(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val title: String = "",
+    val prompt: String = "",
+    val html: String = "",
+    val usesDatabase: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
 data class PaymentMethodConfig(
     @DocumentId val id: String = "",
     val methodId: String = "",
@@ -189,12 +207,51 @@ data class PaymentMethodConfig(
 @IgnoreExtraProperties
 data class BillingSettings(
     val iqdPerUsd: Long = 1690L,
-    val proPriceUsd: Long = 20L,
-    val ultraPriceUsd: Long = 100L,
-    val telegramUrl: String = "https://t.me/rayanexo_support",
-    val whatsappUrl: String = "https://wa.me/9647500000000",
+    val starterPriceUsd: Long? = null,
+    val proPriceUsd: Long = 45L,
+    val ultraPriceUsd: Long = 99L,
+    val businessPriceUsd: Long? = null,
+    val telegramUrl: String = DEFAULT_TELEGRAM_URL,
+    val whatsappUrl: String = DEFAULT_WHATSAPP_URL,
+    val webPortalUrl: String = DEFAULT_WEB_PORTAL_URL,
     @ServerTimestamp val updatedAt: Timestamp? = null
-)
+) {
+    fun effective(): BillingSettings {
+        val isLegacy = starterPriceUsd == null
+        val tg = if (telegramUrl.isBlank() || telegramUrl.contains("rayanexo_support")) {
+            DEFAULT_TELEGRAM_URL
+        } else {
+            telegramUrl
+        }
+        val wa = if (whatsappUrl.isBlank() || whatsappUrl.contains("9647500000000")) {
+            DEFAULT_WHATSAPP_URL
+        } else {
+            whatsappUrl
+        }
+        val portal = webPortalUrl.trim().ifBlank { DEFAULT_WEB_PORTAL_URL }
+        return copy(
+            iqdPerUsd = iqdPerUsd.takeIf { it > 0L } ?: 1690L,
+            starterPriceUsd = if (isLegacy) 20L else (starterPriceUsd ?: 20L),
+            proPriceUsd = if (isLegacy) 45L else proPriceUsd,
+            ultraPriceUsd = if (isLegacy) 99L else ultraPriceUsd,
+            businessPriceUsd = if (isLegacy) 200L else (businessPriceUsd ?: 200L),
+            telegramUrl = tg,
+            whatsappUrl = wa,
+            webPortalUrl = portal
+        )
+    }
+
+    fun priceUsdFor(plan: SubscriptionPlan): Long {
+        val eff = effective()
+        return when (plan) {
+            SubscriptionPlan.FREE -> 0L
+            SubscriptionPlan.STARTER -> eff.starterPriceUsd ?: 20L
+            SubscriptionPlan.PRO -> eff.proPriceUsd
+            SubscriptionPlan.ULTRA -> eff.ultraPriceUsd
+            SubscriptionPlan.BUSINESS -> eff.businessPriceUsd ?: 200L
+        }
+    }
+}
 
 @Keep
 @IgnoreExtraProperties
@@ -204,8 +261,8 @@ data class PaymentOrder(
     val userName: String = "",
     val userEmail: String = "",
     val planId: String = "pro",
-    val amountUsd: Long = 20L,
-    val amountIqd: Long = 33800L,
+    val amountUsd: Long = 45L,
+    val amountIqd: Long = 76050L,
     val paymentMethodId: String = "fib",
     val paymentMethodName: String = "",
     val screenshotBase64: String = "",

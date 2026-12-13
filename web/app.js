@@ -17,6 +17,7 @@ import {
   collection,
   doc,
   getDoc,
+  getDocs,
   setDoc,
   addDoc,
   updateDoc,
@@ -39,6 +40,9 @@ import {
 import { APP_LANGUAGES, STRINGS } from "./i18n.js";
 
 const ADMIN_EMAIL = "rayanitawfiq@gmail.com";
+const DEFAULT_TELEGRAM_URL = "https://t.me/+9647504852195";
+const DEFAULT_WHATSAPP_URL = "https://wa.me/9647504852195";
+const DEFAULT_PORTAL_URL = "https://gen-lang-client-0573799413.web.app";
 
 const ICONS = {
   menu: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9h16M4 15h16"/></svg>`,
@@ -61,12 +65,18 @@ const ICONS = {
   download: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>`,
   user: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>`,
   external: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>`,
+  expand: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>`,
+  zoomIn: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3M11 8v6M8 11h6"/></svg>`,
+  zoomOut: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3M8 11h6"/></svg>`,
+  database: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/></svg>`,
 };
 
 const PLANS = {
   free: { wire: "free", chatLimit: 20, imageLimit: 3, videoLimit: 50, defaultUsd: 0 },
-  pro: { wire: "pro", chatLimit: 250, imageLimit: 35, videoLimit: 350, defaultUsd: 20 },
-  ultra: { wire: "ultra", chatLimit: 2000, imageLimit: 200, videoLimit: 2000, defaultUsd: 100 },
+  starter: { wire: "starter", chatLimit: 150, imageLimit: 20, videoLimit: 250, defaultUsd: 20 },
+  pro: { wire: "pro", chatLimit: 400, imageLimit: 50, videoLimit: 600, defaultUsd: 45 },
+  ultra: { wire: "ultra", chatLimit: 1000, imageLimit: 120, videoLimit: 1500, defaultUsd: 99 },
+  business: { wire: "business", chatLimit: 2500, imageLimit: 300, videoLimit: 3500, defaultUsd: 200 },
 };
 
 const MODEL_OPTIONS = [
@@ -110,17 +120,34 @@ const state = {
   paymentConfigs: [...DEFAULT_PAYMENT_METHODS],
   billingSettings: {
     iqdPerUsd: 1690,
-    proPriceUsd: 20,
-    ultraPriceUsd: 100,
-    telegramUrl: "https://t.me/rayanexo_support",
-    whatsappUrl: "https://wa.me/9647500000000",
+    starterPriceUsd: 20,
+    proPriceUsd: 45,
+    ultraPriceUsd: 99,
+    businessPriceUsd: 200,
+    telegramUrl: DEFAULT_TELEGRAM_URL,
+    whatsappUrl: DEFAULT_WHATSAPP_URL,
+    webPortalUrl: "",
   },
   userOrders: [],
   adminOrders: [],
   adminTab: "orders",
   adminOrderFilter: "pending",
   libraryFilter: "all",
-  webState: { html: "", mode: "preview", viewport: "mobile", loading: false },
+  webState: {
+    html: "",
+    title: "",
+    mode: "preview",
+    viewport: "mobile",
+    loading: false,
+    useDb: false,
+    messages: [],
+    steps: [],
+    fullscreenOpen: false,
+    zoom: 1,
+    publishedSiteId: null,
+    publishedUrl: "",
+    publishing: false,
+  },
   imageState: { ratio: "1:1", style: "Photorealistic", items: [], pending: null, loading: false },
   videoState: { duration: "10s", ratio: "16:9", style: "Cinematic", items: [], pending: null, loading: false },
   searchQuery: "",
@@ -290,6 +317,193 @@ function handleAiFailure(err, fallbackMsg) {
   showToast(err?.message || fallbackMsg);
 }
 
+function effectiveBillingSettings() {
+  const raw = state.billingSettings || {};
+  const isLegacyDoc = raw.starterPriceUsd == null;
+  const tg =
+    !raw.telegramUrl || raw.telegramUrl.includes("rayanexo_support")
+      ? DEFAULT_TELEGRAM_URL
+      : raw.telegramUrl;
+  const wa =
+    !raw.whatsappUrl || raw.whatsappUrl.includes("9647500000000")
+      ? DEFAULT_WHATSAPP_URL
+      : raw.whatsappUrl;
+  return {
+    iqdPerUsd: Number(raw.iqdPerUsd) || 1690,
+    starterPriceUsd: isLegacyDoc ? 20 : Number(raw.starterPriceUsd) || 20,
+    proPriceUsd: isLegacyDoc ? 45 : Number(raw.proPriceUsd) || 45,
+    ultraPriceUsd: isLegacyDoc ? 99 : Number(raw.ultraPriceUsd) || 99,
+    businessPriceUsd: isLegacyDoc ? 200 : Number(raw.businessPriceUsd) || 200,
+    telegramUrl: tg,
+    whatsappUrl: wa,
+    webPortalUrl: (raw.webPortalUrl || "").trim(),
+  };
+}
+
+function buildPublicSiteUrl(siteId) {
+  const bs = effectiveBillingSettings();
+  const baseRaw = bs.webPortalUrl || `${window.location.origin}${window.location.pathname}`;
+  const clean = baseRaw.split("?")[0];
+  return `${clean}?site=${encodeURIComponent(siteId)}`;
+}
+
+function injectRayanexoDbRuntime(rawHtml, siteId) {
+  const html = String(rawHtml || "");
+  const guardCss = `<meta name="viewport" content="width=device-width, initial-scale=1.0"/><style>html,body{max-width:100%;overflow-x:hidden;box-sizing:border-box;}*,*::before,*::after{box-sizing:border-box;}</style>`;
+  const bridgeJs = `<script>(function(){
+    var pending={};var seq=0;
+    window.addEventListener("message",function(ev){
+      var d=ev.data;if(!d||!d.__rayanexoDbRes||!pending[d.reqId])return;
+      var cb=pending[d.reqId];delete pending[d.reqId];
+      if(d.error)cb.reject(new Error(d.error));else cb.resolve(d.result);
+    });
+    function call(op,col,id,data){
+      return new Promise(function(resolve,reject){
+        var reqId="rx_"+(++seq)+"_"+Date.now();
+        pending[reqId]={resolve:resolve,reject:reject};
+        window.parent.postMessage({__rayanexoDb:true,reqId:reqId,siteId:${JSON.stringify(siteId || "__draft__")},op:op,col:col||"items",id:id||"",data:data||null},"*");
+        setTimeout(function(){if(pending[reqId]){delete pending[reqId];reject(new Error("DB timeout"));}},10000);
+      });
+    }
+    window.RayanexoDB={
+      getAll:function(col){return call("getAll",col);},
+      add:function(col,data){return call("add",col,"",data);},
+      update:function(col,id,data){return call("update",col,id,data);},
+      remove:function(col,id){return call("remove",col,id);}
+    };
+  })();<\/script>`;
+  const injection = guardCss + bridgeJs;
+  if (/<head[^>]*>/i.test(html)) {
+    return html.replace(/<head[^>]*>/i, (m) => `${m}\n${injection}`);
+  }
+  return `<!DOCTYPE html><html><head>${injection}</head><body>${html}</body></html>`;
+}
+
+let dbBridgeInstalled = false;
+function installRayanexoDbBridge(resolveSiteIdFn) {
+  if (dbBridgeInstalled) return;
+  dbBridgeInstalled = true;
+  window.addEventListener("message", async (ev) => {
+    const msg = ev.data;
+    if (!msg || !msg.__rayanexoDb) return;
+    const reply = (payload) => {
+      try {
+        ev.source?.postMessage({ __rayanexoDbRes: true, reqId: msg.reqId, ...payload }, "*");
+      } catch {}
+    };
+    try {
+      const siteId = resolveSiteIdFn(msg.siteId);
+      const col = String(msg.col || "items");
+      if (!siteId || siteId === "__draft__" || !state.db) {
+        const lsKey = `rayanexo_draft_db_${col}`;
+        let rows = [];
+        try {
+          rows = JSON.parse(localStorage.getItem(lsKey) || "[]");
+        } catch {}
+        if (msg.op === "getAll") {
+          return reply({ result: rows });
+        }
+        if (msg.op === "add") {
+          const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+          const item = { id, collection: col, ...(msg.data || {}), createdAt: Date.now() };
+          rows.unshift(item);
+          localStorage.setItem(lsKey, JSON.stringify(rows));
+          return reply({ result: item });
+        }
+        if (msg.op === "update") {
+          rows = rows.map((r) => (r.id === msg.id ? { ...r, ...(msg.data || {}) } : r));
+          localStorage.setItem(lsKey, JSON.stringify(rows));
+          return reply({ result: true });
+        }
+        if (msg.op === "remove") {
+          rows = rows.filter((r) => r.id !== msg.id);
+          localStorage.setItem(lsKey, JSON.stringify(rows));
+          return reply({ result: true });
+        }
+        return reply({ result: null });
+      }
+
+      const dataCol = collection(state.db, "publishedSites", siteId, "data");
+      if (msg.op === "getAll") {
+        const snap = await getDocs(query(dataCol, where("col", "==", col), limit(100)));
+        const rows = snap.docs
+          .map((d) => {
+            const raw = d.data();
+            let parsed = {};
+            try {
+              parsed = JSON.parse(raw.payload || "{}");
+            } catch {}
+            const ts = raw.createdAt?.toMillis?.() || 0;
+            return { id: d.id, ...parsed, _ts: ts };
+          })
+          .sort((a, b) => b._ts - a._ts)
+          .map(({ _ts, ...rest }) => rest);
+        return reply({ result: rows });
+      }
+      if (msg.op === "add") {
+        const cleanData = msg.data || {};
+        await addDoc(dataCol, {
+          col,
+          payload: JSON.stringify(cleanData).slice(0, 50000),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }).then((ref) => reply({ result: { id: ref.id, ...cleanData } }));
+        return;
+      }
+      if (msg.op === "update") {
+        const docRef = doc(state.db, "publishedSites", siteId, "data", String(msg.id));
+        const existingSnap = await getDoc(docRef);
+        let prev = {};
+        if (existingSnap.exists()) {
+          try {
+            prev = JSON.parse(existingSnap.data().payload || "{}");
+          } catch {}
+        }
+        const merged = { ...prev, ...(msg.data || {}) };
+        await updateDoc(docRef, {
+          col,
+          payload: JSON.stringify(merged).slice(0, 50000),
+          updatedAt: serverTimestamp(),
+        });
+        return reply({ result: { id: String(msg.id), ...merged } });
+      }
+      if (msg.op === "remove") {
+        await deleteDoc(doc(state.db, "publishedSites", siteId, "data", String(msg.id)));
+        return reply({ result: true });
+      }
+      reply({ result: null });
+    } catch (err) {
+      reply({ error: err?.message || "Database error" });
+    }
+  });
+}
+
+async function launchPublicPublishedSite(siteId) {
+  const host = document.getElementById("publishedSiteHost");
+  const appEl = document.getElementById("app");
+  if (!host || !state.db) return;
+  if (appEl) appEl.classList.add("hidden");
+  host.classList.remove("hidden");
+  host.innerHTML = `<div style="display:flex;height:100%;align-items:center;justify-content:center;background:#000;color:#fff;font-family:sans-serif"><div class="typing-dots"><span></span><span></span><span></span></div></div>`;
+  try {
+    const snap = await getDoc(doc(state.db, "publishedSites", siteId));
+    if (!snap.exists()) {
+      host.innerHTML = `<div style="display:flex;height:100%;align-items:center;justify-content:center;background:#000;color:#fff;padding:24px;text-align:center">${escapeHtml(t().siteNotFound)}</div>`;
+      return;
+    }
+    const data = snap.data();
+    document.title = data.title || "Rayanexo Site";
+    installRayanexoDbBridge(() => siteId);
+    const iframe = document.createElement("iframe");
+    iframe.setAttribute("sandbox", "allow-scripts allow-forms allow-modals allow-popups");
+    iframe.srcdoc = injectRayanexoDbRuntime(data.html || data.htmlContent || "", siteId);
+    host.innerHTML = "";
+    host.appendChild(iframe);
+  } catch (err) {
+    host.innerHTML = `<div style="display:flex;height:100%;align-items:center;justify-content:center;background:#000;color:#fff;padding:24px;text-align:center">${escapeHtml(err?.message || t().siteNotFound)}</div>`;
+  }
+}
+
 async function initFirebase() {
   const {
     config,
@@ -306,6 +520,12 @@ async function initFirebase() {
     state.auth = getAuth(state.app);
     state.db = getFirestore(state.app, FIRESTORE_DATABASE_ID);
     state.firebaseReady = true;
+
+    const publicSiteId = new URLSearchParams(window.location.search).get("site");
+    if (publicSiteId) {
+      await launchPublicPublishedSite(publicSiteId);
+      return;
+    }
 
     if (appCheckDebugToken) {
       try {
@@ -565,6 +785,31 @@ async function generateAutoChatTitle(chatId, prompt, reply) {
   }
 }
 
+function buildAskSystemInstruction() {
+  const usage = usageForToday();
+  const bs = effectiveBillingSettings();
+  const userName = state.userProfile?.name || state.user?.displayName || "Guest";
+  const userEmail = state.user?.email || state.userProfile?.email || "Not signed in";
+  const langLabel = APP_LANGUAGES.find((l) => l.code === state.lang)?.label || state.lang;
+  const chatRem = Math.max(0, usage.chatLimit - usage.chatUsed);
+  const imgRem = Math.max(0, usage.imageLimit - usage.imageUsed);
+  const vidRem = Math.max(0, usage.videoLimit - usage.videoUsed);
+  return [
+    "You are Rayanexo AI, a helpful multilingual assistant supporting English, Kurdish (Badini & Sorani), and Arabic. Always respond naturally in the user's language in clean Markdown and refer to the platform as Rayanexo.",
+    "",
+    "CURRENT USER CONTEXT (use this accurately whenever the user asks about their account, name, plan, or credits):",
+    `- User Name: ${userName}`,
+    `- User Email: ${userEmail}`,
+    `- Active App Language: ${langLabel} (${state.lang})`,
+    `- Active Subscription Plan: ${usage.plan.toUpperCase()}`,
+    `- Remaining Daily Credits Today: Chat Prompts = ${chatRem}/${usage.chatLimit}, Images = ${imgRem}/${usage.imageLimit}, Video Credits = ${vidRem}/${usage.videoLimit}`,
+    "",
+    "RAYANEXO APP FEATURES & PLANS:",
+    "- Sections: Ask Anything (AI Chat with file & image attachments), Images (AI image generation), Videos (720p storyboard planner + keyframe), Website Studio (step-by-step interactive website builder with live fullscreen zoom preview, optional Firebase Database persistence, and one-click public Safari/browser Publish link), Library, and Plans & Upgrade.",
+    `- Monthly Plans: Free ($0: 20 chat, 3 images, 50 video), Starter ($${bs.starterPriceUsd}: 150 chat, 20 images, 250 video), Pro ($${bs.proPriceUsd}: 400 chat, 50 images, 600 video), Ultra ($${bs.ultraPriceUsd}: 1000 chat, 120 images, 1500 video), Business ($${bs.businessPriceUsd}: 2500 chat, 300 images, 3500 video), and Custom (custom pricing & limits via Telegram support: ${bs.telegramUrl}).`,
+  ].join("\n");
+}
+
 async function sendChatPrompt(text) {
   const prompt = text.trim();
   if (!prompt || state.isSending) return;
@@ -623,11 +868,11 @@ async function sendChatPrompt(text) {
     }
     parts.push({ text: combinedText });
 
+    const sysPrompt = buildAskSystemInstruction();
     const runStream = async (modelName) => {
       const model = state.aiMod.getGenerativeModel(state.ai, {
         model: modelName,
-        systemInstruction:
-          "You are Rayanexo AI, an expert multilingual assistant supporting English, Kurdish, and Arabic. Reply cleanly in Markdown matching the user's language and present yourself as Rayanexo.",
+        systemInstruction: sysPrompt,
       });
       const chat = model.startChat({ history: priorHistory });
       const stream = await chat.sendMessageStream(parts);
@@ -810,6 +1055,27 @@ async function generateVideoWeb(prompt) {
   }
 }
 
+function createBuildSteps(useDb) {
+  const s = t();
+  const list = [
+    { key: "understand", label: s.stepUnderstand, status: "active" },
+    { key: "design", label: s.stepDesign, status: "pending" },
+    { key: "build", label: s.stepBuild, status: "pending" },
+  ];
+  if (useDb) list.push({ key: "db", label: s.stepDb, status: "pending" });
+  list.push({ key: "ready", label: s.stepReady, status: "pending" });
+  return list;
+}
+
+function advanceStepsByLength(steps, charCount) {
+  const hasDb = steps.some((x) => x.key === "db");
+  const activeIdx =
+    charCount < 250 ? 0 : charCount < 1400 ? 1 : charCount < 4200 ? 2 : hasDb ? 3 : 2;
+  steps.forEach((st, idx) => {
+    st.status = idx < activeIdx ? "done" : idx === activeIdx ? "active" : "pending";
+  });
+}
+
 async function generateWebsite(prompt, isEdit) {
   const clean = prompt.trim();
   if (!clean || state.webState.loading) return;
@@ -817,24 +1083,48 @@ async function generateWebsite(prompt, isEdit) {
     showToast(t().aiUnavailableWebNote);
     return;
   }
+
+  const useDb = Boolean(state.webState.useDb);
   state.webState.loading = true;
+  state.webState.messages.push({ role: "user", content: clean, ts: Date.now() });
+  state.webState.steps = createBuildSteps(useDb);
+  if (!state.webState.title) state.webState.title = clean.slice(0, 50);
   renderScreenBody();
+
   try {
     await consumeCredit("chat", 1);
-    const fullPrompt = isEdit && state.webState.html
-      ? `Modify this HTML website according to: ${clean}\n\n${state.webState.html}`
-      : `Create a responsive single-file HTML5 website for: ${clean}`;
+    const dbInstruction = useDb
+      ? "\n- FIREBASE DATABASE SUPPORT IS ENABLED: Persist user data using the pre-injected async `window.RayanexoDB` API (`await window.RayanexoDB.getAll(collection)`, `await window.RayanexoDB.add(collection, obj)`, `await window.RayanexoDB.update(collection, id, obj)`, `await window.RayanexoDB.remove(collection, id)`). Always guard with `if (window.RayanexoDB)` and show live saved items cleanly in the UI."
+      : "";
+
+    const historyContext = state.webState.messages
+      .slice(-6, -1)
+      .map((m) => `${m.role === "user" ? "User request" : "Changes made"}: ${m.content}`)
+      .join("\n");
+
+    const fullPrompt =
+      isEdit && state.webState.html
+        ? `Previous studio conversation:\n${historyContext}\n\nModify the existing HTML5 website according to this new request: ${clean}\n\nCurrent HTML:\n${state.webState.html}`
+        : `Create a polished, responsive single-file HTML5 website/web-app for: ${clean}`;
+
+    const sysInstruction =
+      "You are Rayanexo Website Studio. Output ONLY a valid, complete, self-contained single-file HTML5 document (<!DOCTYPE html>...</html>) without any markdown fences or explanation.\n" +
+      "- Design must look modern, world-class, mobile-first, and responsive across phone & desktop viewports.\n" +
+      "- Ensure zero horizontal overflow (`html, body { max-width: 100%; overflow-x: hidden; box-sizing: border-box; }`).\n" +
+      "- Support RTL cleanly if prompt is Kurdish or Arabic." +
+      dbInstruction;
 
     const streamSite = async (modelName) => {
       const model = state.aiMod.getGenerativeModel(state.ai, {
         model: modelName,
-        systemInstruction: "Output ONLY a valid complete self-contained single-file HTML5 document without markdown fences.",
+        systemInstruction: sysInstruction,
       });
       const res = await model.generateContentStream(fullPrompt);
       let html = "";
       for await (const ch of res.stream) {
         html += ch.text();
         state.webState.html = html.replace(/^```html?\s*/i, "").replace(/```$/i, "").trim();
+        advanceStepsByLength(state.webState.steps, state.webState.html.length);
         renderScreenBody();
       }
     };
@@ -845,6 +1135,22 @@ async function generateWebsite(prompt, isEdit) {
       if (isNonTransientAiError(primaryErr)) throw primaryErr;
       await streamSite("gemini-3.5-flash-lite");
     }
+
+    state.webState.steps.forEach((st) => (st.status = "done"));
+    const titleMatch = state.webState.html.match(/<title[^>]*>([^<]+)<\/title>/i);
+    if (titleMatch?.[1]?.trim()) {
+      state.webState.title = titleMatch[1].trim().slice(0, 60);
+    }
+    const summaryText = isEdit
+      ? `${t().siteChangesNote}: ${clean}${useDb ? " • Firebase DB" : ""}`
+      : `${state.webState.title || "Website"} — ${t().stepReady}${useDb ? " • Firebase DB" : ""}`;
+    state.webState.messages.push({
+      role: "model",
+      content: summaryText,
+      hasSite: true,
+      useDb,
+      ts: Date.now(),
+    });
   } catch (e) {
     handleAiFailure(e, "Website build failed");
   } finally {
@@ -1448,99 +1754,315 @@ function renderVideosSection(body) {
   };
 }
 
+function openFullscreenPreviewOverlay() {
+  if (!state.webState.html) return;
+  state.webState.fullscreenOpen = true;
+  renderFullscreenPreviewOverlay();
+}
+
+function closeFullscreenPreviewOverlay() {
+  state.webState.fullscreenOpen = false;
+  const el = document.getElementById("webPreviewOverlay");
+  if (el) {
+    el.classList.add("hidden");
+    el.innerHTML = "";
+  }
+}
+
+function renderFullscreenPreviewOverlay() {
+  const s = t();
+  const el = document.getElementById("webPreviewOverlay");
+  if (!el || !state.webState.fullscreenOpen) return;
+  el.classList.remove("hidden");
+  installRayanexoDbBridge((id) => state.webState.publishedSiteId || id);
+
+  const zoom = state.webState.zoom || 1;
+  const pct = Math.round(zoom * 100);
+  const isMobileVp = state.webState.viewport === "mobile";
+
+  el.innerHTML = `
+    <div class="preview-top-toolbar">
+      <div class="row-gap" style="flex-wrap:wrap">
+        <button class="circle-surface-btn" id="pvZoomOut" aria-label="Zoom out">${ICONS.zoomOut}</button>
+        <span class="pill-chip" id="pvZoomLabel" dir="ltr">${pct}%</span>
+        <button class="circle-surface-btn" id="pvZoomIn" aria-label="Zoom in">${ICONS.zoomIn}</button>
+        <button class="pill-chip" id="pvVpToggle">${escapeHtml(isMobileVp ? s.mobileView : s.desktopView)}</button>
+        ${
+          state.webState.publishedUrl
+            ? `<a class="tinted-btn" href="${escapeHtml(state.webState.publishedUrl)}" target="_blank" rel="noopener">${ICONS.external}<span>${escapeHtml(s.openInSafari)}</span></a>`
+            : ""
+        }
+      </div>
+      <button class="circle-surface-btn" id="pvCloseBtn" aria-label="Close Preview" style="background:var(--surface-variant)">${ICONS.close}</button>
+    </div>
+    <div class="preview-zoom-stage">
+      <div class="preview-zoom-frame-wrap" style="max-width:${isMobileVp ? "430px" : "100%"};transform:scale(${zoom})">
+        <iframe id="pvFullIframe" class="preview-full-iframe" sandbox="allow-scripts allow-forms allow-modals allow-popups"></iframe>
+      </div>
+    </div>
+  `;
+
+  const iframe = document.getElementById("pvFullIframe");
+  if (iframe) {
+    iframe.srcdoc = injectRayanexoDbRuntime(
+      state.webState.html,
+      state.webState.publishedSiteId || "__draft__"
+    );
+  }
+
+  document.getElementById("pvCloseBtn").onclick = closeFullscreenPreviewOverlay;
+  document.getElementById("pvZoomIn").onclick = () => {
+    state.webState.zoom = Math.min(1.6, Number((zoom + 0.15).toFixed(2)));
+    renderFullscreenPreviewOverlay();
+  };
+  document.getElementById("pvZoomOut").onclick = () => {
+    state.webState.zoom = Math.max(0.5, Number((zoom - 0.15).toFixed(2)));
+    renderFullscreenPreviewOverlay();
+  };
+  document.getElementById("pvVpToggle").onclick = () => {
+    state.webState.viewport = isMobileVp ? "desktop" : "mobile";
+    renderFullscreenPreviewOverlay();
+  };
+}
+
+async function publishWebsiteWeb() {
+  const s = t();
+  if (!state.webState.html || state.webState.publishing) return;
+  state.webState.publishing = true;
+  renderScreenBody();
+  try {
+    const isExisting = Boolean(state.webState.publishedSiteId);
+    const siteId = state.webState.publishedSiteId || doc(collection(state.db, "publishedSites")).id;
+    const title = (state.webState.title || "Rayanexo Site").trim().slice(0, 140) || "Rayanexo Site";
+    const lastUserMsg = [...state.webState.messages].reverse().find((m) => m.role === "user");
+    const promptText = (lastUserMsg?.content || title).trim().slice(0, 4000) || title;
+    const siteRef = doc(state.db, "publishedSites", siteId);
+    const usesDatabase = Boolean(state.webState.useDb);
+
+    if (isExisting) {
+      try {
+        await updateDoc(siteRef, {
+          title,
+          prompt: promptText,
+          html: state.webState.html,
+          usesDatabase,
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        await setDoc(siteRef, {
+          userId: state.user.uid,
+          title,
+          prompt: promptText,
+          html: state.webState.html,
+          usesDatabase,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } else {
+      await setDoc(siteRef, {
+        userId: state.user.uid,
+        title,
+        prompt: promptText,
+        html: state.webState.html,
+        usesDatabase,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await addDoc(collection(state.db, "users", state.user.uid, "creations"), {
+        userId: state.user.uid,
+        kind: "website",
+        title: title.slice(0, 60),
+        prompt: promptText.slice(0, 200),
+        content: state.webState.html,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    state.webState.publishedSiteId = siteId;
+    state.webState.publishedUrl = buildPublicSiteUrl(siteId);
+    showToast(s.publishedLinkReady);
+  } catch (err) {
+    showToast(err?.message || "Publish failed");
+  } finally {
+    state.webState.publishing = false;
+    renderScreenBody();
+  }
+}
+
 function renderWebsiteSection(body) {
   const s = t();
-  const isMobileVp = state.webState.viewport === "mobile";
+  installRayanexoDbBridge((id) => state.webState.publishedSiteId || id);
+  const ws = state.webState;
+  const hasHtml = Boolean(ws.html);
+
   body.innerHTML = `
     <div style="flex:1;display:flex;flex-direction:column;min-height:0">
-      <div class="screen-body">
-        <div class="center-column" style="max-width:960px">
-          <div class="apple-card">
-            <div class="row-between" style="flex-wrap:wrap">
-              <div class="row-gap">
-                <button class="pill-chip ${state.webState.mode === "preview" ? "selected" : ""}" id="webModePreview">${escapeHtml(s.previewMode)}</button>
-                <button class="pill-chip ${state.webState.mode === "code" ? "selected" : ""}" id="webModeCode">${escapeHtml(s.codeMode)}</button>
-                ${
-                  state.webState.mode === "preview"
-                    ? `<button class="pill-chip" id="webVpToggle">${escapeHtml(isMobileVp ? s.mobileView : s.desktopView)}</button>`
-                    : ""
-                }
-              </div>
-              ${
-                state.webState.html
-                  ? `<div class="row-gap" style="flex-wrap:wrap">
-                      <button class="tinted-btn" id="webOpenTabBtn">${ICONS.external}</button>
-                      <button class="tinted-btn" id="webCopyBtn">${ICONS.copy}<span>${escapeHtml(s.copyCode)}</span></button>
-                      <button class="tinted-btn" id="webDownloadBtn">${ICONS.download}<span>${escapeHtml(s.downloadHtml)}</span></button>
-                      <button class="tinted-btn" id="webSaveLibBtn">${escapeHtml(s.saveToLibrary)}</button>
-                     </div>`
-                  : ""
-              }
-            </div>
+      <div class="studio-feed" id="studioFeedScroll">
+        <div class="row-between" style="flex-wrap:wrap;gap:8px">
+          <div class="row-gap" style="flex-wrap:wrap">
+            <button class="pill-chip ${ws.useDb ? "selected" : ""}" id="webDbToggleBtn">${ICONS.database}<span>${escapeHtml(s.useDatabaseLabel)}</span></button>
             ${
-              state.webState.html
-                ? state.webState.mode === "preview"
-                  ? `<iframe class="iframe-preview" style="max-width:${isMobileVp ? "420px" : "100%"};align-self:center" sandbox="allow-scripts" id="webIframe"></iframe>`
-                  : `<pre style="max-height:50vh;overflow:auto;padding:12px;background:var(--bg);border-radius:14px;direction:ltr;text-align:left"><code>${escapeHtml(state.webState.html)}</code></pre>`
-                : `<div style="text-align:center;padding:28px 12px;color:var(--text-muted)">
-                    <div style="color:var(--primary);margin-bottom:8px">${ICONS.globe}</div>
-                    <p>${escapeHtml(s.webPromptHint)}</p>
-                   </div>`
+              ws.messages.length || hasHtml
+                ? `<button class="pill-chip" id="webNewSiteBtn">${ICONS.plus}<span>${escapeHtml(s.newSiteBtn)}</span></button>`
+                : ""
             }
           </div>
+          ${
+            hasHtml
+              ? `<div class="row-gap" style="flex-wrap:wrap">
+                  <button class="upgrade-pill" id="webFullscreenBtn">${ICONS.expand}<span>${escapeHtml(s.previewMode)}</span></button>
+                  <button class="pill-chip ${ws.mode === "code" ? "selected" : ""}" id="webModeCode">${escapeHtml(s.codeMode)}</button>
+                  <button class="upgrade-pill" id="webPublishBtn" style="background:var(--success);color:#000" ${ws.publishing ? "disabled" : ""}>${ICONS.globe}<span>${escapeHtml(ws.publishing ? s.publishingSite : s.publishSite)}</span></button>
+                 </div>`
+              : ""
+          }
         </div>
+
+        ${
+          ws.messages.length === 0 && !ws.loading && !hasHtml
+            ? `<div class="apple-card" style="text-align:center;padding:28px 18px">
+                <div style="color:var(--primary);display:inline-flex;justify-content:center">${ICONS.globe}</div>
+                <h3>${escapeHtml(s.tabWeb)}</h3>
+                <p style="color:var(--text-muted);font-size:0.92rem">${escapeHtml(s.webPromptHint)}</p>
+              </div>`
+            : ""
+        }
+
+        ${ws.messages
+          .map((m) =>
+            m.role === "user"
+              ? `<div class="bubble-user-row"><div class="bubble-user">${escapeHtml(m.content)}</div></div>`
+              : `<div class="bubble-model-wrap">
+                  <div class="model-avatar-badge"><img src="./logo.svg" alt="Rayanexo"/></div>
+                  <div class="bubble-model-col">
+                    <div class="apple-card" style="gap:10px">
+                      <div class="row-between">
+                        <strong>${escapeHtml(m.content)}</strong>
+                        ${m.useDb ? `<span class="status-pill status-approved">${escapeHtml(s.dbEnabledBadge)}</span>` : ""}
+                      </div>
+                      <div class="studio-result-bar">
+                        <button class="primary-btn" style="width:auto;min-height:40px;padding:8px 16px" data-studio-preview="1">${ICONS.expand}<span>${escapeHtml(s.fullscreenPreview)}</span></button>
+                        <button class="tinted-btn" data-studio-copy="1">${ICONS.copy}<span>${escapeHtml(s.copyCode)}</span></button>
+                        <button class="tinted-btn" data-studio-dl="1">${ICONS.download}<span>${escapeHtml(s.downloadHtml)}</span></button>
+                      </div>
+                    </div>
+                  </div>
+                </div>`
+          )
+          .join("")}
+
+        ${
+          ws.steps.length
+            ? `<div class="build-steps-card">
+                ${ws.steps
+                  .map(
+                    (st, i) => `
+                  <div class="build-step-row">
+                    <span class="step-badge ${st.status}">${st.status === "done" ? ICONS.check : i + 1}</span>
+                    <span style="font-weight:${st.status === "active" ? "600" : "400"};color:${st.status === "pending" ? "var(--text-muted)" : "var(--text)"}">${escapeHtml(st.label)}</span>
+                  </div>`
+                  )
+                  .join("")}
+               </div>`
+            : ""
+        }
+
+        ${
+          ws.publishedUrl
+            ? `<div class="published-link-box">
+                <strong style="font-size:0.88rem">${escapeHtml(s.publishedLinkReady)}</strong>
+                <div class="published-link-url">${escapeHtml(ws.publishedUrl)}</div>
+                <div class="grid-2">
+                  <button class="tinted-btn" id="webCopyPubUrlBtn">${ICONS.copy}<span>${escapeHtml(s.copyLink)}</span></button>
+                  <a class="primary-btn" style="min-height:42px" href="${escapeHtml(ws.publishedUrl)}" target="_blank" rel="noopener">${ICONS.external}<span>${escapeHtml(s.openInSafari)}</span></a>
+                </div>
+               </div>`
+            : ""
+        }
+
+        ${
+          hasHtml && ws.mode === "code"
+            ? `<div class="apple-card">
+                <div class="row-between">
+                  <strong>${escapeHtml(s.codeMode)}</strong>
+                  <button class="tinted-btn" id="webCopyCodeInner">${ICONS.copy}<span>${escapeHtml(s.copyCode)}</span></button>
+                </div>
+                <pre style="max-height:46vh;overflow:auto;padding:12px;background:var(--bg);border-radius:14px;direction:ltr;text-align:left"><code>${escapeHtml(ws.html)}</code></pre>
+               </div>`
+            : ""
+        }
       </div>
+
       <div class="composer-wrap">
         <div class="composer-pill">
-          <input id="webPromptInput" class="composer-input" type="text" placeholder="${escapeHtml(s.webPromptHint)}" />
-          <button id="webGenerateBtn" class="send-circle" ${state.webState.loading ? "disabled" : ""}>${ICONS.arrowUp}</button>
+          <input id="webPromptInput" class="composer-input" type="text" placeholder="${escapeHtml(hasHtml ? s.webEditHint : s.webPromptHint)}" />
+          <button id="webGenerateBtn" class="send-circle" ${ws.loading ? "disabled" : ""}>${ICONS.arrowUp}</button>
         </div>
       </div>
     </div>
   `;
-  const iframe = document.getElementById("webIframe");
-  if (iframe) iframe.srcdoc = state.webState.html;
 
-  document.getElementById("webModePreview").onclick = () => {
-    state.webState.mode = "preview";
-    renderScreenBody();
-  };
-  document.getElementById("webModeCode").onclick = () => {
-    state.webState.mode = "code";
-    renderScreenBody();
-  };
-  document.getElementById("webVpToggle")?.addEventListener("click", () => {
-    state.webState.viewport = isMobileVp ? "desktop" : "mobile";
+  const scroller = document.getElementById("studioFeedScroll");
+  if (scroller) scroller.scrollTop = scroller.scrollHeight;
+
+  document.getElementById("webDbToggleBtn")?.addEventListener("click", () => {
+    state.webState.useDb = !state.webState.useDb;
     renderScreenBody();
   });
-  document.getElementById("webOpenTabBtn")?.addEventListener("click", () => {
-    const blob = new Blob([state.webState.html], { type: "text/html" });
-    window.open(URL.createObjectURL(blob), "_blank", "noopener");
+
+  document.getElementById("webNewSiteBtn")?.addEventListener("click", () => {
+    state.webState = {
+      html: "",
+      title: "",
+      mode: "preview",
+      viewport: "mobile",
+      loading: false,
+      useDb: state.webState.useDb,
+      messages: [],
+      steps: [],
+      fullscreenOpen: false,
+      zoom: 1,
+      publishedSiteId: null,
+      publishedUrl: "",
+      publishing: false,
+    };
+    renderScreenBody();
   });
-  document.getElementById("webCopyBtn")?.addEventListener("click", () => {
+
+  document.getElementById("webFullscreenBtn")?.addEventListener("click", openFullscreenPreviewOverlay);
+  body.querySelectorAll("[data-studio-preview]").forEach((b) => {
+    b.onclick = openFullscreenPreviewOverlay;
+  });
+
+  document.getElementById("webModeCode")?.addEventListener("click", () => {
+    state.webState.mode = state.webState.mode === "code" ? "preview" : "code";
+    renderScreenBody();
+  });
+
+  document.getElementById("webPublishBtn")?.addEventListener("click", () => {
+    requireSignedIn(() => publishWebsiteWeb());
+  });
+
+  const doCopyHtml = () => {
     navigator.clipboard?.writeText(state.webState.html);
     showToast(s.copied);
-  });
-  document.getElementById("webDownloadBtn")?.addEventListener("click", () => {
+  };
+  const doDownloadHtml = () => {
     const blob = new Blob([state.webState.html], { type: "text/html" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = "rayanexo-site.html";
     a.click();
-  });
-  document.getElementById("webSaveLibBtn")?.addEventListener("click", () => {
-    requireSignedIn(async () => {
-      await addDoc(collection(state.db, "users", state.user.uid, "creations"), {
-        userId: state.user.uid,
-        kind: "website",
-        title: "Website",
-        prompt: document.getElementById("webPromptInput").value || "Website",
-        content: state.webState.html,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      showToast(s.savedToLibrary);
-    });
+  };
+
+  body.querySelectorAll("[data-studio-copy]").forEach((b) => (b.onclick = doCopyHtml));
+  body.querySelectorAll("[data-studio-dl]").forEach((b) => (b.onclick = doDownloadHtml));
+  document.getElementById("webCopyCodeInner")?.addEventListener("click", doCopyHtml);
+  document.getElementById("webCopyPubUrlBtn")?.addEventListener("click", () => {
+    navigator.clipboard?.writeText(state.webState.publishedUrl);
+    showToast(s.copied);
   });
 
   const inp = document.getElementById("webPromptInput");
@@ -1549,6 +2071,8 @@ function renderWebsiteSection(body) {
   const submit = () => {
     const p = inp.value.trim();
     if (!p || state.webState.loading) return;
+    inp.value = "";
+    btn.classList.remove("ready");
     requireSignedIn(() => generateWebsite(p, Boolean(state.webState.html)));
   };
   btn.onclick = submit;
@@ -1615,7 +2139,24 @@ function renderLibrarySection(body) {
     btn.onclick = () => {
       const found = state.creations.find((c) => c.id === btn.getAttribute("data-open-web"));
       if (found) {
-        state.webState.html = found.content || "";
+        state.webState = {
+          html: found.content || "",
+          title: found.title || "Website",
+          mode: "preview",
+          viewport: "mobile",
+          loading: false,
+          useDb: false,
+          messages: [
+            { role: "user", content: found.prompt || found.title || "Website", ts: Date.now() },
+            { role: "model", content: `${found.title || "Website"} — ${s.stepReady}`, hasSite: true, useDb: false, ts: Date.now() },
+          ],
+          steps: [],
+          fullscreenOpen: false,
+          zoom: 1,
+          publishedSiteId: null,
+          publishedUrl: "",
+          publishing: false,
+        };
         state.section = "WEBSITE";
         renderAll();
       }
@@ -1630,14 +2171,16 @@ function renderLibrarySection(body) {
 
 function renderUpgradeSection(body) {
   const s = t();
-  const bs = state.billingSettings;
+  const bs = effectiveBillingSettings();
   const activePlan = state.userProfile?.plan || "free";
-  const hundredUsdIqd = formatIqd(100 * (bs.iqdPerUsd || 1690));
+  const hundredUsdIqd = formatIqd(100 * bs.iqdPerUsd);
 
   const cards = [
     { wire: "free", title: s.freePlanTitle, usd: 0, highlight: false },
-    { wire: "pro", title: s.proPlanTitle, usd: bs.proPriceUsd || 20, highlight: true },
-    { wire: "ultra", title: s.ultraPlanTitle, usd: bs.ultraPriceUsd || 100, highlight: false },
+    { wire: "starter", title: s.starterPlanTitle, usd: bs.starterPriceUsd, highlight: false },
+    { wire: "pro", title: s.proPlanTitle, usd: bs.proPriceUsd, highlight: true },
+    { wire: "ultra", title: s.ultraPlanTitle, usd: bs.ultraPriceUsd, highlight: false },
+    { wire: "business", title: s.businessPlanTitle, usd: bs.businessPriceUsd, highlight: false },
   ];
 
   body.innerHTML = `
@@ -1649,7 +2192,7 @@ function renderUpgradeSection(body) {
       ${cards
         .map((c) => {
           const spec = planSpec(c.wire);
-          const iqd = c.usd * (bs.iqdPerUsd || 1690);
+          const iqd = c.usd * bs.iqdPerUsd;
           const isCurrent = activePlan === c.wire;
           const cta = !state.user && c.wire !== "free" ? s.signInToBuy : isCurrent ? s.currentPlanBadge : s.choosePlan;
           return `
@@ -1676,6 +2219,15 @@ function renderUpgradeSection(body) {
             </div>`;
         })
         .join("")}
+
+      <div class="apple-card">
+        <div class="row-between">
+          <h3>${escapeHtml(s.customPlanTitle)}</h3>
+          <span class="pill-chip" style="color:var(--primary)">${escapeHtml(s.customPlanPriceLabel)}</span>
+        </div>
+        <p style="color:var(--text-muted);font-size:0.92rem">${escapeHtml(s.customPlanDesc)}</p>
+        <a class="primary-btn" href="${escapeHtml(bs.telegramUrl)}" target="_blank" rel="noopener">${escapeHtml(s.contactSupportAction)}</a>
+      </div>
 
       <div class="apple-card">
         <strong>${escapeHtml(s.contactSupportTitle)}</strong>
@@ -1838,17 +2390,22 @@ function renderAdminSection(body) {
       };
     });
   } else {
-    const bs = state.billingSettings;
+    const bs = effectiveBillingSettings();
     slot.innerHTML = `
       <div class="apple-card">
         <strong>${escapeHtml(s.adminConfigTab)}</strong>
         <label>${escapeHtml(s.iqdRateLabel)}<input id="cfgRate" class="field-input" type="number" value="${bs.iqdPerUsd}"/></label>
         <div class="grid-2">
+          <label>${escapeHtml(s.starterPriceLabel)}<input id="cfgStarter" class="field-input" type="number" value="${bs.starterPriceUsd}"/></label>
           <label>${escapeHtml(s.proPriceLabel)}<input id="cfgPro" class="field-input" type="number" value="${bs.proPriceUsd}"/></label>
+        </div>
+        <div class="grid-2">
           <label>${escapeHtml(s.ultraPriceLabel)}<input id="cfgUltra" class="field-input" type="number" value="${bs.ultraPriceUsd}"/></label>
+          <label>${escapeHtml(s.businessPriceLabel)}<input id="cfgBusiness" class="field-input" type="number" value="${bs.businessPriceUsd}"/></label>
         </div>
         <label>${escapeHtml(s.chatTelegram)}<input id="cfgTg" class="field-input" value="${escapeHtml(bs.telegramUrl)}"/></label>
         <label>${escapeHtml(s.chatWhatsapp)}<input id="cfgWa" class="field-input" value="${escapeHtml(bs.whatsappUrl)}"/></label>
+        <label>${escapeHtml(s.webPortalUrlLabel)}<input id="cfgPortal" class="field-input" placeholder="${escapeHtml(DEFAULT_PORTAL_URL)}" value="${escapeHtml(bs.webPortalUrl || `${window.location.origin}${window.location.pathname}`)}"/></label>
         <button id="saveBillingBtn" class="primary-btn">${escapeHtml(s.saveSettings)}</button>
       </div>
       ${state.paymentConfigs
@@ -1876,10 +2433,13 @@ function renderAdminSection(body) {
     document.getElementById("saveBillingBtn").onclick = async () => {
       await setDoc(doc(state.db, "appConfig", "billing"), {
         iqdPerUsd: Number(document.getElementById("cfgRate").value) || 1690,
-        proPriceUsd: Number(document.getElementById("cfgPro").value) || 20,
-        ultraPriceUsd: Number(document.getElementById("cfgUltra").value) || 100,
+        starterPriceUsd: Number(document.getElementById("cfgStarter").value) || 20,
+        proPriceUsd: Number(document.getElementById("cfgPro").value) || 45,
+        ultraPriceUsd: Number(document.getElementById("cfgUltra").value) || 99,
+        businessPriceUsd: Number(document.getElementById("cfgBusiness").value) || 200,
         telegramUrl: document.getElementById("cfgTg").value.trim(),
         whatsappUrl: document.getElementById("cfgWa").value.trim(),
+        webPortalUrl: document.getElementById("cfgPortal").value.trim(),
         updatedAt: serverTimestamp(),
       });
       showToast(s.savedSuccess);
@@ -1930,9 +2490,16 @@ function renderAdminSection(body) {
 
 function openCheckoutModal(planWire) {
   const s = t();
-  const bs = state.billingSettings;
-  const usd = planWire === "ultra" ? bs.ultraPriceUsd || 100 : bs.proPriceUsd || 20;
-  const iqd = usd * (bs.iqdPerUsd || 1690);
+  const bs = effectiveBillingSettings();
+  const usd =
+    planWire === "starter"
+      ? bs.starterPriceUsd
+      : planWire === "pro"
+      ? bs.proPriceUsd
+      : planWire === "ultra"
+      ? bs.ultraPriceUsd
+      : bs.businessPriceUsd;
+  const iqd = usd * bs.iqdPerUsd;
   const methods = state.paymentConfigs.filter((m) => m.enabled);
   const activeMethods = methods.length ? methods : state.paymentConfigs;
 
@@ -1944,7 +2511,14 @@ function openCheckoutModal(planWire) {
 
   function draw() {
     const m = activeMethods.find((x) => x.id === selectedId) || activeMethods[0];
-    const planLabel = planWire === "ultra" ? s.ultraPlanTitle : s.proPlanTitle;
+    const planLabel =
+      planWire === "starter"
+        ? s.starterPlanTitle
+        : planWire === "pro"
+        ? s.proPlanTitle
+        : planWire === "ultra"
+        ? s.ultraPlanTitle
+        : s.businessPlanTitle;
     modal.innerHTML = `
       <div class="modal-sheet">
         <div class="row-between">
@@ -2186,7 +2760,7 @@ function creditBarRow(label, used, limitVal) {
     <div class="credit-row">
       <div class="row-between" style="font-size:0.86rem">
         <span style="color:var(--text-muted)">${escapeHtml(label)}</span>
-        <strong>${rem} / ${limitVal}</strong>
+        <strong dir="ltr">${rem} / ${limitVal}</strong>
       </div>
       <div class="credit-track"><div class="credit-fill" style="width:${pct}%"></div></div>
     </div>
@@ -2240,10 +2814,6 @@ function openSettingsModal() {
         </div>
       </div>
 
-      <div class="apple-card">
-        <button class="tinted-btn" style="width:100%" id="setOpenFbSetupBtn">${ICONS.shield}<span>${escapeHtml(s.firebaseAppCheckBtn)}</span></button>
-      </div>
-
       ${
         state.user
           ? `<div class="apple-card">
@@ -2266,10 +2836,6 @@ function openSettingsModal() {
   `;
 
   document.getElementById("setCloseBtn").onclick = () => modal.classList.add("hidden");
-  document.getElementById("setOpenFbSetupBtn")?.addEventListener("click", () => {
-    modal.classList.add("hidden");
-    openFirebaseSetupModal(false);
-  });
   document.getElementById("setOpenUpgradeBtn")?.addEventListener("click", () => {
     modal.classList.add("hidden");
     state.section = "UPGRADE";
@@ -2331,8 +2897,8 @@ function openFirebaseSetupModal() {
         <button class="circle-surface-btn" id="fbCloseBtn">${ICONS.close}</button>
       </div>
       <p style="color:var(--text-muted);font-size:0.88rem">${escapeHtml(s.firebaseSetupDesc)}</p>
-      <input id="fbApiKeyInp" class="field-input" value="${escapeHtml(current.config.apiKey || "")}" placeholder="Web apiKey (from Firebase Console)"/>
-      <input id="fbAppIdInp" class="field-input" value="${escapeHtml(current.config.appId || "")}" placeholder="Web appId (e.g. 1:197618615495:web:...)"/>
+      <input id="fbApiKeyInp" class="field-input" value="" autocomplete="off" placeholder="Web apiKey (from Firebase Console)"/>
+      <input id="fbAppIdInp" class="field-input" value="" autocomplete="off" placeholder="Web appId (e.g. 1:197618615495:web:...)"/>
       <button id="fbSaveConfigBtn" class="primary-btn">${escapeHtml(s.saveSettings)}</button>
     </div>
   `;

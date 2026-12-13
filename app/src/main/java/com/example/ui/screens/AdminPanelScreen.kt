@@ -407,19 +407,27 @@ private fun AdminConfigTab(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
+    val eff = remember(billingSettings) { billingSettings.effective() }
 
-    var iqdPerUsdText by rememberSaveable { mutableStateOf(billingSettings.iqdPerUsd.toString()) }
-    var proPriceText by rememberSaveable { mutableStateOf(billingSettings.proPriceUsd.toString()) }
-    var ultraPriceText by rememberSaveable { mutableStateOf(billingSettings.ultraPriceUsd.toString()) }
-    var telegramUrl by rememberSaveable { mutableStateOf(billingSettings.telegramUrl) }
-    var whatsappUrl by rememberSaveable { mutableStateOf(billingSettings.whatsappUrl) }
+    var iqdPerUsdText by rememberSaveable { mutableStateOf(eff.iqdPerUsd.toString()) }
+    var starterPriceText by rememberSaveable { mutableStateOf((eff.starterPriceUsd ?: 20L).toString()) }
+    var proPriceText by rememberSaveable { mutableStateOf(eff.proPriceUsd.toString()) }
+    var ultraPriceText by rememberSaveable { mutableStateOf(eff.ultraPriceUsd.toString()) }
+    var businessPriceText by rememberSaveable { mutableStateOf((eff.businessPriceUsd ?: 200L).toString()) }
+    var telegramUrl by rememberSaveable { mutableStateOf(eff.telegramUrl) }
+    var whatsappUrl by rememberSaveable { mutableStateOf(eff.whatsappUrl) }
+    var webPortalUrl by rememberSaveable { mutableStateOf(eff.webPortalUrl) }
 
     LaunchedEffect(billingSettings) {
-        iqdPerUsdText = billingSettings.iqdPerUsd.toString()
-        proPriceText = billingSettings.proPriceUsd.toString()
-        ultraPriceText = billingSettings.ultraPriceUsd.toString()
-        telegramUrl = billingSettings.telegramUrl
-        whatsappUrl = billingSettings.whatsappUrl
+        val next = billingSettings.effective()
+        iqdPerUsdText = next.iqdPerUsd.toString()
+        starterPriceText = (next.starterPriceUsd ?: 20L).toString()
+        proPriceText = next.proPriceUsd.toString()
+        ultraPriceText = next.ultraPriceUsd.toString()
+        businessPriceText = (next.businessPriceUsd ?: 200L).toString()
+        telegramUrl = next.telegramUrl
+        whatsappUrl = next.whatsappUrl
+        webPortalUrl = next.webPortalUrl
     }
 
     LazyColumn(
@@ -448,6 +456,15 @@ private fun AdminConfigTab(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedTextField(
+                        value = starterPriceText,
+                        onValueChange = { starterPriceText = it.filter { ch -> ch.isDigit() } },
+                        label = { Text(strings.starterPriceLabel) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
                         value = proPriceText,
                         onValueChange = { proPriceText = it.filter { ch -> ch.isDigit() } },
                         label = { Text(strings.proPriceLabel) },
@@ -456,10 +473,24 @@ private fun AdminConfigTab(
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.weight(1f)
                     )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     OutlinedTextField(
                         value = ultraPriceText,
                         onValueChange = { ultraPriceText = it.filter { ch -> ch.isDigit() } },
                         label = { Text(strings.ultraPriceLabel) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = businessPriceText,
+                        onValueChange = { businessPriceText = it.filter { ch -> ch.isDigit() } },
+                        label = { Text(strings.businessPriceLabel) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         shape = RoundedCornerShape(14.dp),
@@ -482,16 +513,27 @@ private fun AdminConfigTab(
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
+                OutlinedTextField(
+                    value = webPortalUrl,
+                    onValueChange = { webPortalUrl = it },
+                    label = { Text(strings.webPortalUrlLabel) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
 
                 ApplePrimaryButton(
                     onClick = {
                         onSaveSettings(
                             BillingSettings(
-                                iqdPerUsd = iqdPerUsdText.toLongOrNull()?.coerceAtLeast(1L) ?: 1690L,
-                                proPriceUsd = proPriceText.toLongOrNull()?.coerceAtLeast(1L) ?: 20L,
-                                ultraPriceUsd = ultraPriceText.toLongOrNull()?.coerceAtLeast(1L) ?: 100L,
+                                iqdPerUsd = iqdPerUsdText.toLongOrNull()?.coerceAtLeast(100L) ?: 1690L,
+                                starterPriceUsd = starterPriceText.toLongOrNull()?.coerceAtLeast(1L) ?: 20L,
+                                proPriceUsd = proPriceText.toLongOrNull()?.coerceAtLeast(1L) ?: 45L,
+                                ultraPriceUsd = ultraPriceText.toLongOrNull()?.coerceAtLeast(1L) ?: 99L,
+                                businessPriceUsd = businessPriceText.toLongOrNull()?.coerceAtLeast(1L) ?: 200L,
                                 telegramUrl = telegramUrl.trim(),
-                                whatsappUrl = whatsappUrl.trim()
+                                whatsappUrl = whatsappUrl.trim(),
+                                webPortalUrl = webPortalUrl.trim()
                             )
                         )
                     },

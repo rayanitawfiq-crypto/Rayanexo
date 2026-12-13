@@ -42,15 +42,24 @@ service cloud.firestore {
     }
 
     function chatLimitFor(plan) {
-      return plan == 'ultra' ? 2000 : (plan == 'pro' ? 250 : 20);
+      return plan == 'business' ? 2500
+        : (plan == 'ultra' ? 1000
+          : (plan == 'pro' ? 400
+            : (plan == 'starter' ? 150 : 20)));
     }
 
     function imageLimitFor(plan) {
-      return plan == 'ultra' ? 200 : (plan == 'pro' ? 35 : 3);
+      return plan == 'business' ? 300
+        : (plan == 'ultra' ? 120
+          : (plan == 'pro' ? 50
+            : (plan == 'starter' ? 20 : 3)));
     }
 
     function videoLimitFor(plan) {
-      return plan == 'ultra' ? 2000 : (plan == 'pro' ? 350 : 50);
+      return plan == 'business' ? 3500
+        : (plan == 'ultra' ? 1500
+          : (plan == 'pro' ? 600
+            : (plan == 'starter' ? 250 : 50)));
     }
 
     function isValidUserProfile(data, userId) {
@@ -59,7 +68,7 @@ service cloud.firestore {
              data.email is string && data.email.size() <= 160 &&
              (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
              (!('role' in data) || data.role in ['user', 'admin']) &&
-             data.plan in ['free', 'pro', 'ultra'] &&
+             data.plan in ['free', 'starter', 'pro', 'ultra', 'business'] &&
              data.dailyDate is string && data.dailyDate.size() == 10 &&
              data.chatUsedToday is int && data.chatUsedToday >= 0 && data.chatUsedToday <= chatLimitFor(data.plan) &&
              data.imageUsedToday is int && data.imageUsedToday >= 0 && data.imageUsedToday <= imageLimitFor(data.plan) &&
@@ -104,6 +113,23 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
+    function isValidPublishedSite(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+             data.prompt is string && data.prompt.size() >= 1 && data.prompt.size() <= 4000 &&
+             data.html is string && data.html.size() >= 1 && data.html.size() <= 450000 &&
+             data.usesDatabase is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSiteDataDoc(data) {
+      return data.col is string && data.col.size() >= 1 && data.col.size() <= 64 &&
+             data.payload is string && data.payload.size() <= 50000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
     function isValidPaymentConfig(data, methodId) {
       return data.methodId is string && data.methodId == methodId &&
              methodId in ['fib', 'zain_cash', 'super_qi', 'fastpay', 'usdt_trc20'] &&
@@ -120,10 +146,13 @@ service cloud.firestore {
 
     function isValidBillingSettings(data) {
       return data.iqdPerUsd is int && data.iqdPerUsd >= 100 && data.iqdPerUsd <= 100000 &&
+             (!('starterPriceUsd' in data) || (data.starterPriceUsd is int && data.starterPriceUsd >= 1 && data.starterPriceUsd <= 10000)) &&
              data.proPriceUsd is int && data.proPriceUsd >= 1 && data.proPriceUsd <= 10000 &&
              data.ultraPriceUsd is int && data.ultraPriceUsd >= 1 && data.ultraPriceUsd <= 10000 &&
+             (!('businessPriceUsd' in data) || (data.businessPriceUsd is int && data.businessPriceUsd >= 1 && data.businessPriceUsd <= 10000)) &&
              data.telegramUrl is string && data.telegramUrl.size() <= 250 &&
              data.whatsappUrl is string && data.whatsappUrl.size() <= 250 &&
+             (!('webPortalUrl' in data) || (data.webPortalUrl is string && data.webPortalUrl.size() <= 300)) &&
              isValidTimestamp(data.updatedAt);
     }
 
@@ -131,7 +160,7 @@ service cloud.firestore {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100 &&
              data.userEmail is string && data.userEmail.size() <= 160 &&
-             data.planId in ['pro', 'ultra'] &&
+             data.planId in ['starter', 'pro', 'ultra', 'business'] &&
              data.amountUsd is int && data.amountUsd >= 1 && data.amountUsd <= 10000 &&
              data.amountIqd is int && data.amountIqd >= 1000 && data.amountIqd <= 50000000 &&
              data.paymentMethodId in ['fib', 'zain_cash', 'super_qi', 'fastpay', 'usdt_trc20'] &&
@@ -299,12 +328,68 @@ service cloud.firestore {
                                  'telegramUrl', 'whatsappUrl', 'updatedAt'
                                ]) &&
                                incoming().keys().hasOnly([
-                                 'iqdPerUsd', 'proPriceUsd', 'ultraPriceUsd',
-                                 'telegramUrl', 'whatsappUrl', 'updatedAt'
+                                 'iqdPerUsd', 'starterPriceUsd', 'proPriceUsd', 'ultraPriceUsd',
+                                 'businessPriceUsd', 'telegramUrl', 'whatsappUrl', 'webPortalUrl', 'updatedAt'
                                ]) &&
                                isValidBillingSettings(incoming());
 
       allow delete: if false;
+    }
+
+    match /publishedSites/{siteId} {
+      allow get: if isValidId(siteId);
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+                       isValidId(siteId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'title', 'prompt', 'html', 'usesDatabase', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'title', 'prompt', 'html', 'usesDatabase', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().userId == request.auth.uid &&
+                       isValidPublishedSite(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(siteId) &&
+                       existing().userId == request.auth.uid &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidPublishedSite(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'prompt', 'html', 'usesDatabase', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && isValidId(siteId) && existing().userId == request.auth.uid;
+
+      match /data/{docId} {
+        allow get: if isValidId(siteId) && isValidId(docId) &&
+                      exists(/databases/$(database)/documents/publishedSites/$(siteId)) &&
+                      get(/databases/$(database)/documents/publishedSites/$(siteId)).data.usesDatabase == true;
+
+        allow list: if isValidId(siteId) &&
+                       exists(/databases/$(database)/documents/publishedSites/$(siteId)) &&
+                       get(/databases/$(database)/documents/publishedSites/$(siteId)).data.usesDatabase == true;
+
+        allow create: if isValidId(siteId) && isValidId(docId) &&
+                         exists(/databases/$(database)/documents/publishedSites/$(siteId)) &&
+                         get(/databases/$(database)/documents/publishedSites/$(siteId)).data.usesDatabase == true &&
+                         incoming().keys().hasAll(['col', 'payload', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['col', 'payload', 'createdAt', 'updatedAt']) &&
+                         isValidSiteDataDoc(incoming());
+
+        allow update: if isValidId(siteId) && isValidId(docId) &&
+                         exists(/databases/$(database)/documents/publishedSites/$(siteId)) &&
+                         get(/databases/$(database)/documents/publishedSites/$(siteId)).data.usesDatabase == true &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidSiteDataDoc(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['col', 'payload', 'updatedAt']);
+
+        allow delete: if isValidId(siteId) && isValidId(docId) &&
+                         exists(/databases/$(database)/documents/publishedSites/$(siteId)) &&
+                         get(/databases/$(database)/documents/publishedSites/$(siteId)).data.usesDatabase == true;
+      }
     }
 
     match /paymentOrders/{orderId} {

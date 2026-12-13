@@ -58,7 +58,7 @@ class AiRepository {
         else -> ThinkingLevel.LOW
     }
 
-    private fun createChatModel(modelId: String): GenerativeModel =
+    private fun createChatModel(modelId: String, extraContext: String = ""): GenerativeModel =
         Firebase.ai.generativeModel(
             modelName = modelId,
             generationConfig = generationConfig {
@@ -68,18 +68,28 @@ class AiRepository {
             },
             systemInstruction = content {
                 text(
-                    "You are Rayanexo AI, an expert multilingual assistant supporting English, Kurdish (Sorani), and Arabic. " +
-                        "Respond clearly using clean Markdown and fenced code blocks where helpful. " +
-                        "Match the user's language naturally and present yourself as Rayanexo."
+                    buildString {
+                        append(
+                            "You are Rayanexo AI, a helpful multilingual assistant supporting English, Kurdish (Badini & Sorani), and Arabic. " +
+                                "Respond clearly using clean Markdown and fenced code blocks where helpful. " +
+                                "Match the user's language naturally and present yourself as Rayanexo."
+                        )
+                        if (extraContext.isNotBlank()) {
+                            append("\n\n")
+                            append(extraContext)
+                        }
+                    }
                 )
             }
         )
 
-    private val hydrogenModel by lazy { createChatModel(AiModelOption.GEMINI_4_HYDROGEN.modelId) }
-    private val flash38Model by lazy { createChatModel(AiModelOption.GEMINI_38_FLASH.modelId) }
     private val flashLiteFallback by lazy { createChatModel(AiModelOption.GEMINI_35_FLASH_LITE.modelId) }
 
-    private fun createWebsiteModel(modelId: String, level: ThinkingLevel): GenerativeModel =
+    private fun createWebsiteModel(
+        modelId: String,
+        level: ThinkingLevel,
+        usesDatabase: Boolean = false
+    ): GenerativeModel =
         Firebase.ai.generativeModel(
             modelName = modelId,
             generationConfig = generationConfig {
@@ -90,16 +100,27 @@ class AiRepository {
             },
             systemInstruction = content {
                 text(
-                    "You are Rayanexo Web Studio. Output ONLY a complete, valid, self-contained single-file HTML5 document " +
-                        "starting with <!DOCTYPE html> and ending with </html>. Include modern responsive CSS inside <style> " +
-                        "and clean interactive JavaScript inside <script> as needed. Do NOT wrap the output in markdown code fences " +
-                        "and do NOT include any prose outside the HTML."
+                    buildString {
+                        append(
+                            "You are Rayanexo Website Studio. Output ONLY a complete, valid, self-contained single-file HTML5 document " +
+                                "starting with <!DOCTYPE html> and ending with </html>. Include modern responsive CSS inside <style> " +
+                                "and clean interactive JavaScript inside <script>. Do NOT wrap the output in markdown code fences " +
+                                "and do NOT include any prose outside the HTML.\n" +
+                                "- Ensure mobile-first responsiveness and zero horizontal overflow (`html, body { max-width: 100%; overflow-x: hidden; box-sizing: border-box; }`).\n" +
+                                "- Support RTL cleanly when the user writes in Kurdish or Arabic."
+                        )
+                        if (usesDatabase) {
+                            append(
+                                "\n- FIREBASE DATABASE SUPPORT IS ENABLED: Persist user data using the pre-injected async `window.RayanexoDB` API: " +
+                                    "`await window.RayanexoDB.getAll(collection)`, `await window.RayanexoDB.add(collection, obj)`, " +
+                                    "`await window.RayanexoDB.update(collection, id, obj)`, `await window.RayanexoDB.remove(collection, id)`. " +
+                                    "Always check `if (window.RayanexoDB)` and render saved items cleanly in the UI."
+                            )
+                        }
+                    }
                 )
             }
         )
-
-    private val websitePrimary by lazy { createWebsiteModel("gemini-4-hydrogen", ThinkingLevel.LOW) }
-    private val websiteFallback by lazy { createWebsiteModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL) }
 
     private val videoSchema = Schema.obj(
         properties = mapOf(
@@ -175,11 +196,7 @@ class AiRepository {
         return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
     }
 
-    private fun selectChatModel(option: AiModelOption): GenerativeModel = when (option) {
-        AiModelOption.GEMINI_4_HYDROGEN -> hydrogenModel
-        AiModelOption.GEMINI_38_FLASH -> flash38Model
-        AiModelOption.GEMINI_35_FLASH_LITE -> flashLiteFallback
-    }
+    // Chat models are built per request so user profile/credits/plan context stays current.
 
     suspend fun generateChatTopicTitle(
         userPrompt: String,
@@ -238,9 +255,15 @@ class AiRepository {
         historyMessages: List<ChatMessage>,
         userPrompt: String,
         attachedBitmap: Bitmap? = null,
-        attachedFileText: String? = null
+        attachedFileText: String? = null,
+        userContextInstruction: String = ""
     ): Flow<String> = flow {
-        val primary = selectChatModel(modelOption)
+        val primary = createChatModel(modelOption.modelId, userContextInstruction)
+        val fallback = if (modelOption == AiModelOption.GEMINI_35_FLASH_LITE) {
+            primary
+        } else {
+            createChatModel(AiModelOption.GEMINI_35_FLASH_LITE.modelId, userContextInstruction)
+        }
         val sdkHistory: List<Content> = sanitizeGeminiHistory(historyMessages)
         val combinedPrompt = buildString {
             append(userPrompt)
@@ -257,7 +280,7 @@ class AiRepository {
             text(combinedPrompt)
         }
 
-        runWithFallback(primary, flashLiteFallback) { model ->
+        runWithFallback(primary, fallback) { model ->
             val chat = model.startChat(history = sdkHistory)
             val buffer = StringBuilder()
             chat.sendMessageStream(inputContent).collect { chunk ->
@@ -275,16 +298,31 @@ class AiRepository {
 
     fun streamWebsiteHtml(
         prompt: String,
-        existingHtml: String? = null
+        existingHtml: String? = null,
+        usesDatabase: Boolean = false,
+        studioHistoryContext: String = ""
     ): Flow<String> = flow {
         val fullPrompt = if (existingHtml.isNullOrBlank()) {
             "Build a complete, responsive, visually polished single-file HTML5 website for:\n$prompt"
         } else {
-            "Modify the following existing single-file HTML5 website according to the user's request.\n" +
-                "User edit request: $prompt\n\nExisting HTML:\n$existingHtml"
+            buildString {
+                if (studioHistoryContext.isNotBlank()) {
+                    append("Previous studio conversation:\n")
+                    append(studioHistoryContext)
+                    append("\n\n")
+                }
+                append("Modify the following existing single-file HTML5 website according to the user's request.\n")
+                append("User edit request: ")
+                append(prompt)
+                append("\n\nExisting HTML:\n")
+                append(existingHtml)
+            }
         }
 
-        runWithFallback(websitePrimary, websiteFallback) { model ->
+        val primary = createWebsiteModel("gemini-4-hydrogen", ThinkingLevel.LOW, usesDatabase)
+        val fallback = createWebsiteModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, usesDatabase)
+
+        runWithFallback(primary, fallback) { model ->
             val buffer = StringBuilder()
             model.generateContentStream(fullPrompt).collect { chunk ->
                 val delta = chunk.text

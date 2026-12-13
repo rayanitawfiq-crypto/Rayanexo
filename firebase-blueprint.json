@@ -9,7 +9,7 @@
         "name": { "type": "string" },
         "email": { "type": "string" },
         "photoUrl": { "type": "string" },
-        "plan": { "type": "string", "enum": ["free", "pro", "ultra"] },
+        "plan": { "type": "string", "enum": ["free", "starter", "pro", "ultra", "business"] },
         "role": { "type": "string", "enum": ["user", "admin"] },
         "dailyDate": { "type": "string" },
         "chatUsedToday": { "type": "integer" },
@@ -100,6 +100,33 @@
         "updatedAt"
       ]
     },
+    "PublishedSite": {
+      "title": "PublishedSite",
+      "description": "A publicly published website created with Rayanexo Website Studio, viewable at a clean HTTPS Safari URL.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "prompt": { "type": "string" },
+        "html": { "type": "string" },
+        "usesDatabase": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "prompt", "html", "usesDatabase", "createdAt", "updatedAt"]
+    },
+    "SiteDataDoc": {
+      "title": "SiteDataDoc",
+      "description": "Persistent JSON record stored by a published website that has Firebase database integration enabled.",
+      "type": "object",
+      "properties": {
+        "col": { "type": "string" },
+        "payload": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["col", "payload", "createdAt", "updatedAt"]
+    },
     "PaymentMethodConfig": {
       "title": "PaymentMethodConfig",
       "description": "Admin-managed Iraqi and crypto payment method details, real logo icon, and QR code.",
@@ -129,14 +156,17 @@
     },
     "BillingSettings": {
       "title": "BillingSettings",
-      "description": "Exchange rate (IQD per USD), plan prices, and Telegram/WhatsApp support links configured by Admin.",
+      "description": "Exchange rate (IQD per USD), balanced plan prices, web portal URL, and Telegram/WhatsApp support links configured by Admin.",
       "type": "object",
       "properties": {
         "iqdPerUsd": { "type": "integer" },
+        "starterPriceUsd": { "type": "integer" },
         "proPriceUsd": { "type": "integer" },
         "ultraPriceUsd": { "type": "integer" },
+        "businessPriceUsd": { "type": "integer" },
         "telegramUrl": { "type": "string" },
         "whatsappUrl": { "type": "string" },
+        "webPortalUrl": { "type": "string" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
@@ -156,7 +186,7 @@
         "userId": { "type": "string" },
         "userName": { "type": "string" },
         "userEmail": { "type": "string" },
-        "planId": { "type": "string", "enum": ["pro", "ultra"] },
+        "planId": { "type": "string", "enum": ["starter", "pro", "ultra", "business"] },
         "amountUsd": { "type": "integer" },
         "amountIqd": { "type": "integer" },
         "paymentMethodId": { "type": "string", "enum": ["fib", "zain_cash", "super_qi", "fastpay", "usdt_trc20"] },
@@ -202,6 +232,14 @@
     "/users/{userId}/creations/{creationId}": {
       "schema": { "$ref": "#/entities/SavedCreation" },
       "description": "User's saved websites, images, and video storyboards."
+    },
+    "/publishedSites/{siteId}": {
+      "schema": { "$ref": "#/entities/PublishedSite" },
+      "description": "Publicly accessible websites published from Rayanexo Website Studio."
+    },
+    "/publishedSites/{siteId}/data/{docId}": {
+      "schema": { "$ref": "#/entities/SiteDataDoc" },
+      "description": "Optional per-site database records when Firebase database integration is enabled on a published site."
     },
     "/paymentConfigs/{methodId}": {
       "schema": { "$ref": "#/entities/PaymentMethodConfig" },
