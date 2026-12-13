@@ -69,8 +69,6 @@ jobs:
         env:
           FB_KEY: ${{ secrets.FIREBASE_WEB_API_KEY }}
           FB_APP_ID: ${{ secrets.FIREBASE_WEB_APP_ID }}
-          FB_RECAPTCHA: ${{ secrets.FIREBASE_WEB_RECAPTCHA_KEY }}
-          FB_RECAPTCHA_PROVIDER: ${{ secrets.FIREBASE_WEB_RECAPTCHA_PROVIDER }}
           FB_APPCHECK_DEBUG: ${{ secrets.FIREBASE_WEB_APPCHECK_DEBUG_TOKEN }}
         run: |
           if [ -n "$FB_KEY" ]; then
@@ -78,12 +76,6 @@ jobs:
           fi
           if [ -n "$FB_APP_ID" ]; then
             sed -i "s|__FIREBASE_WEB_APP_ID__|${FB_APP_ID}|g" web/firebase-config.js
-          fi
-          if [ -n "$FB_RECAPTCHA" ]; then
-            sed -i "s|__FIREBASE_WEB_RECAPTCHA_KEY__|${FB_RECAPTCHA}|g" web/firebase-config.js
-          fi
-          if [ -n "$FB_RECAPTCHA_PROVIDER" ]; then
-            sed -i "s|__FIREBASE_WEB_RECAPTCHA_PROVIDER__|${FB_RECAPTCHA_PROVIDER}|g" web/firebase-config.js
           fi
           if [ -n "$FB_APPCHECK_DEBUG" ]; then
             sed -i "s|__FIREBASE_WEB_APPCHECK_DEBUG_TOKEN__|${FB_APPCHECK_DEBUG}|g" web/firebase-config.js

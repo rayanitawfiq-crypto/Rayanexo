@@ -268,7 +268,6 @@ function isNonTransientAiError(err) {
   return (
     msg.includes("app check") ||
     msg.includes("appcheck") ||
-    msg.includes("recaptcha") ||
     /\b(400|401|403)\b/.test(msg)
   );
 }
@@ -278,7 +277,6 @@ function isAppCheckFailure(err) {
   return (
     msg.includes("app check") ||
     msg.includes("appcheck") ||
-    msg.includes("recaptcha") ||
     msg.includes("[401]") ||
     msg.includes("401 ")
   );
@@ -287,7 +285,6 @@ function isAppCheckFailure(err) {
 function handleAiFailure(err, fallbackMsg) {
   if (isAppCheckFailure(err)) {
     showToast(t().appCheckInvalidNote);
-    openFirebaseSetupModal(true);
     return;
   }
   showToast(err?.message || fallbackMsg);
@@ -296,8 +293,6 @@ function handleAiFailure(err, fallbackMsg) {
 async function initFirebase() {
   const {
     config,
-    recaptchaKey,
-    recaptchaProvider,
     appCheckDebugToken,
     isConfigured,
   } = loadEffectiveFirebaseConfig();
@@ -312,19 +307,15 @@ async function initFirebase() {
     state.db = getFirestore(state.app, FIRESTORE_DATABASE_ID);
     state.firebaseReady = true;
 
-    if (appCheckDebugToken || recaptchaKey) {
+    if (appCheckDebugToken) {
       try {
-        if (appCheckDebugToken) {
-          self.FIREBASE_APPCHECK_DEBUG_TOKEN =
-            appCheckDebugToken === "true" ? true : appCheckDebugToken;
-        }
+        self.FIREBASE_APPCHECK_DEBUG_TOKEN =
+          appCheckDebugToken === "true" ? true : appCheckDebugToken;
         const acMod = await import("https://www.gstatic.com/firebasejs/11.10.0/firebase-app-check.js");
-        const provider =
-          recaptchaProvider === "enterprise" && recaptchaKey
-            ? new acMod.ReCaptchaEnterpriseProvider(recaptchaKey)
-            : new acMod.ReCaptchaV3Provider(recaptchaKey || "debug-token-mode");
         acMod.initializeAppCheck(state.app, {
-          provider,
+          provider: new acMod.CustomProvider({
+            getToken: async () => ({ token: "", expireTimeMillis: Date.now() }),
+          }),
           isTokenAutoRefreshEnabled: true,
         });
       } catch (e) {
@@ -2328,78 +2319,31 @@ function openSettingsModal() {
   }
 }
 
-function openFirebaseSetupModal(isAppCheckAlert = false) {
+function openFirebaseSetupModal() {
   const s = t();
   const current = loadEffectiveFirebaseConfig();
   const modal = document.getElementById("firebaseSetupModal");
   modal.classList.remove("hidden");
-  const host = window.location.hostname || "rayanitawfiq-crypto.github.io";
-  let providerChoice = current.recaptchaProvider || "v3";
-  let draftApiKey = current.config.apiKey || "";
-  let draftAppId = current.config.appId || "";
-  let draftRecaptcha = current.recaptchaKey || "";
-  let draftDebugToken = current.appCheckDebugToken || "";
-
-  function syncDrafts() {
-    draftApiKey = document.getElementById("fbApiKeyInp")?.value ?? draftApiKey;
-    draftAppId = document.getElementById("fbAppIdInp")?.value ?? draftAppId;
-    draftRecaptcha = document.getElementById("fbRecaptchaInp")?.value ?? draftRecaptcha;
-    draftDebugToken = document.getElementById("fbDebugTokenInp")?.value ?? draftDebugToken;
-  }
-
-  function draw() {
-    modal.innerHTML = `
-      <div class="modal-sheet">
-        <div class="row-between">
-          <h3>${escapeHtml(s.firebaseAppCheckBtn)}</h3>
-          <button class="circle-surface-btn" id="fbCloseBtn">${ICONS.close}</button>
-        </div>
-        ${
-          isAppCheckAlert
-            ? `<div class="apple-card" style="background:var(--error-container);color:var(--error);font-size:0.86rem">${escapeHtml(s.appCheckInvalidNote)}</div>`
-            : `<p style="color:var(--text-muted);font-size:0.88rem">${escapeHtml(s.firebaseSetupDesc)}</p>`
-        }
-        <div class="apple-card" style="font-size:0.84rem;gap:8px">
-          <div style="color:var(--text-muted)">${escapeHtml(s.appCheckDomainHint.replace("%s", host))}</div>
-          <div class="grid-2">
-            <a class="tinted-btn" href="https://console.firebase.google.com/project/gen-lang-client-0573799413/appcheck/apps" target="_blank" rel="noopener">${escapeHtml(s.appCheckOpenConsoleBtn)}</a>
-            <a class="tinted-btn" href="https://console.firebase.google.com/project/gen-lang-client-0573799413/appcheck/apis" target="_blank" rel="noopener">${escapeHtml(s.appCheckApisBtn)}</a>
-          </div>
-        </div>
-        <input id="fbApiKeyInp" class="field-input" value="${escapeHtml(draftApiKey)}" placeholder="Web apiKey (from Firebase Console)"/>
-        <input id="fbAppIdInp" class="field-input" value="${escapeHtml(draftAppId)}" placeholder="Web appId (e.g. 1:197618615495:web:...)"/>
-        <div class="grid-2">
-          <button class="pill-chip ${providerChoice === "v3" ? "selected" : ""}" style="justify-content:center" id="fbProvV3">reCAPTCHA v3</button>
-          <button class="pill-chip ${providerChoice === "enterprise" ? "selected" : ""}" style="justify-content:center" id="fbProvEnt">reCAPTCHA Enterprise</button>
-        </div>
-        <input id="fbRecaptchaInp" class="field-input" value="${escapeHtml(draftRecaptcha)}" placeholder="reCAPTCHA Web Site Key"/>
-        <input id="fbDebugTokenInp" class="field-input" value="${escapeHtml(draftDebugToken)}" placeholder="App Check Debug Token UUID (optional)"/>
-        <button id="fbSaveConfigBtn" class="primary-btn">${escapeHtml(s.saveSettings)}</button>
+  modal.innerHTML = `
+    <div class="modal-sheet">
+      <div class="row-between">
+        <h3>${escapeHtml(s.firebaseSetupTitle)}</h3>
+        <button class="circle-surface-btn" id="fbCloseBtn">${ICONS.close}</button>
       </div>
-    `;
-    document.getElementById("fbCloseBtn").onclick = () => modal.classList.add("hidden");
-    document.getElementById("fbProvV3").onclick = () => {
-      syncDrafts();
-      providerChoice = "v3";
-      draw();
-    };
-    document.getElementById("fbProvEnt").onclick = () => {
-      syncDrafts();
-      providerChoice = "enterprise";
-      draw();
-    };
-    document.getElementById("fbSaveConfigBtn").onclick = () => {
-      syncDrafts();
-      const key = draftApiKey.trim();
-      const appId = draftAppId.trim();
-      const recaptcha = draftRecaptcha.trim();
-      const dbg = draftDebugToken.trim();
-      if (!key || !appId) return;
-      saveLocalFirebaseWebConfig(key, appId, recaptcha, providerChoice, dbg);
-      location.reload();
-    };
-  }
-  draw();
+      <p style="color:var(--text-muted);font-size:0.88rem">${escapeHtml(s.firebaseSetupDesc)}</p>
+      <input id="fbApiKeyInp" class="field-input" value="${escapeHtml(current.config.apiKey || "")}" placeholder="Web apiKey (from Firebase Console)"/>
+      <input id="fbAppIdInp" class="field-input" value="${escapeHtml(current.config.appId || "")}" placeholder="Web appId (e.g. 1:197618615495:web:...)"/>
+      <button id="fbSaveConfigBtn" class="primary-btn">${escapeHtml(s.saveSettings)}</button>
+    </div>
+  `;
+  document.getElementById("fbCloseBtn").onclick = () => modal.classList.add("hidden");
+  document.getElementById("fbSaveConfigBtn").onclick = () => {
+    const key = document.getElementById("fbApiKeyInp").value.trim();
+    const appId = document.getElementById("fbAppIdInp").value.trim();
+    if (!key || !appId) return;
+    saveLocalFirebaseWebConfig(key, appId, current.appCheckDebugToken || "");
+    location.reload();
+  };
 }
 
 function renderAll() {
