@@ -212,6 +212,27 @@ class AiRepository {
         }
     }
 
+    private fun sanitizeGeminiHistory(historyMessages: List<ChatMessage>): List<Content> {
+        val cleaned = mutableListOf<Pair<String, String>>()
+        for (msg in historyMessages.takeLast(14)) {
+            val text = msg.content.trim()
+            if (text.isEmpty()) continue
+            val role = if (msg.role == "model") "model" else "user"
+            if (cleaned.isEmpty() && role == "model") continue
+            if (cleaned.isNotEmpty() && cleaned.last().first == role) {
+                cleaned[cleaned.lastIndex] = role to text
+            } else {
+                cleaned.add(role to text)
+            }
+        }
+        while (cleaned.isNotEmpty() && cleaned.last().first == "user") {
+            cleaned.removeAt(cleaned.lastIndex)
+        }
+        return cleaned.map { (role, text) ->
+            content(role) { text(text) }
+        }
+    }
+
     fun streamChatReply(
         modelOption: AiModelOption,
         historyMessages: List<ChatMessage>,
@@ -220,11 +241,7 @@ class AiRepository {
         attachedFileText: String? = null
     ): Flow<String> = flow {
         val primary = selectChatModel(modelOption)
-        val sdkHistory: List<Content> = historyMessages.takeLast(14).map { msg ->
-            content(if (msg.role == "model") "model" else "user") {
-                text(msg.content)
-            }
-        }
+        val sdkHistory: List<Content> = sanitizeGeminiHistory(historyMessages)
         val combinedPrompt = buildString {
             append(userPrompt)
             if (!attachedFileText.isNullOrBlank()) {

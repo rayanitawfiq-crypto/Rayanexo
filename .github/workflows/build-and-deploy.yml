@@ -28,17 +28,18 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
       - name: Prepare Gradle wrapper, SDK licenses & debug keystore
+        shell: bash
         run: |
           chmod +x gradlew
-          if [ -n "$ANDROID_HOME" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDKMANAGER" ]; then
+            set +o pipefail
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
           fi
           if [ -f debug.keystore.base64 ]; then
             base64 -d debug.keystore.base64 > debug.keystore
@@ -69,6 +70,8 @@ jobs:
           FB_KEY: ${{ secrets.FIREBASE_WEB_API_KEY }}
           FB_APP_ID: ${{ secrets.FIREBASE_WEB_APP_ID }}
           FB_RECAPTCHA: ${{ secrets.FIREBASE_WEB_RECAPTCHA_KEY }}
+          FB_RECAPTCHA_PROVIDER: ${{ secrets.FIREBASE_WEB_RECAPTCHA_PROVIDER }}
+          FB_APPCHECK_DEBUG: ${{ secrets.FIREBASE_WEB_APPCHECK_DEBUG_TOKEN }}
         run: |
           if [ -n "$FB_KEY" ]; then
             sed -i "s|__FIREBASE_WEB_API_KEY__|${FB_KEY}|g" web/firebase-config.js
@@ -78,6 +81,12 @@ jobs:
           fi
           if [ -n "$FB_RECAPTCHA" ]; then
             sed -i "s|__FIREBASE_WEB_RECAPTCHA_KEY__|${FB_RECAPTCHA}|g" web/firebase-config.js
+          fi
+          if [ -n "$FB_RECAPTCHA_PROVIDER" ]; then
+            sed -i "s|__FIREBASE_WEB_RECAPTCHA_PROVIDER__|${FB_RECAPTCHA_PROVIDER}|g" web/firebase-config.js
+          fi
+          if [ -n "$FB_APPCHECK_DEBUG" ]; then
+            sed -i "s|__FIREBASE_WEB_APPCHECK_DEBUG_TOKEN__|${FB_APPCHECK_DEBUG}|g" web/firebase-config.js
           fi
 
       - name: Upload Web bundle artifact
@@ -102,6 +111,14 @@ jobs:
         id: deployment
         uses: actions/deploy-pages@v4
 
+      - name: Print exact live Web URL
+        if: always()
+        run: |
+          {
+            echo "### Rayanexo Web URL"
+            echo "Live GitHub Pages URL: ${{ steps.deployment.outputs.page_url }}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Deploy to Firebase Hosting (optional if FIREBASE_SERVICE_ACCOUNT set)
         if: env.HAS_FB_HOSTING == 'true'
         env:
@@ -118,8 +135,7 @@ jobs:
         run: |
           {
             echo "### GitHub Pages Deployment Help"
-            echo "If you see **HttpError: Not Found (404)** on GitHub Pages:"
             echo "1. Open **Repository Settings -> Pages -> Build and deployment -> Source** and select **GitHub Actions**."
             echo "2. On a free GitHub account, the repository must be **Public** for GitHub Pages (Private repos on Free tier return 404)."
-            echo "3. Note: The **rayanexo-web-bundle** artifact was still uploaded above, or you can add **FIREBASE_SERVICE_ACCOUNT** secret to deploy directly to Firebase Hosting."
+            echo "3. Make sure you open the full project URL including your repository name (https://<user>.github.io/<repo>/)."
           } >> "$GITHUB_STEP_SUMMARY"
