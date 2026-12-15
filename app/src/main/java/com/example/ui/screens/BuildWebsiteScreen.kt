@@ -40,10 +40,12 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Fullscreen
@@ -96,6 +98,7 @@ import com.example.core.ShareUtils
 import com.example.ui.BuildStepStatus
 import com.example.ui.GenerationUiState
 import com.example.ui.MainViewModel
+import com.example.ui.StreamState
 import com.example.ui.WebsiteBuildStep
 import com.example.ui.WebsiteStepKey
 import com.example.ui.components.AppleGroupedSurface
@@ -150,6 +153,9 @@ fun BuildWebsiteScreen(
     val publishedSiteUrl by viewModel.publishedSiteUrl.collectAsStateWithLifecycle()
     val isPublishing by viewModel.isPublishingWebsite.collectAsStateWithLifecycle()
     val billingSettings by viewModel.billingSettings.collectAsStateWithLifecycle()
+    val savedProjectsState by viewModel.websiteProjectsState.collectAsStateWithLifecycle()
+    val currentProjectId by viewModel.currentWebsiteProjectId.collectAsStateWithLifecycle()
+    val savedProjects = (savedProjectsState as? StreamState.Success)?.data.orEmpty()
 
     var promptInput by rememberSaveable(savedPrompt) {
         mutableStateOf(if (websiteState is GenerationUiState.Success) "" else savedPrompt)
@@ -157,6 +163,7 @@ fun BuildWebsiteScreen(
     var showCodeView by rememberSaveable { mutableStateOf(false) }
     var mobileViewport by rememberSaveable { mutableStateOf(true) }
     var showPublishSheet by rememberSaveable { mutableStateOf(false) }
+    var showSavedSitesSheet by rememberSaveable { mutableStateOf(false) }
     var fullscreenPreviewOpen by rememberSaveable { mutableStateOf(false) }
     var zoomScale by rememberSaveable { mutableFloatStateOf(1.0f) }
 
@@ -333,6 +340,33 @@ fun BuildWebsiteScreen(
                         color = if (useDatabase) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                         fontWeight = if (useDatabase) FontWeight.SemiBold else FontWeight.Medium
                     )
+                }
+            }
+
+            if (savedProjects.isNotEmpty()) {
+                Surface(
+                    onClick = { showSavedSitesSheet = true },
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
+                    modifier = Modifier.testTag("website_saved_sites_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Bookmarks,
+                            contentDescription = strings.savedSitesBtn,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = "${strings.savedSitesBtn} (${savedProjects.size})",
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
                 }
             }
 
@@ -1169,6 +1203,131 @@ fun BuildWebsiteScreen(
             }
         }
     }
+
+    if (showSavedSitesSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showSavedSitesSheet = false },
+            containerColor = MaterialTheme.colorScheme.background
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 8.dp)
+                    .navigationBarsPadding(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "${strings.savedSitesTitle} (${savedProjects.size})",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                if (savedProjects.isEmpty()) {
+                    Text(
+                        text = strings.noSavedSites,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 12.dp)
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(340.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(savedProjects, key = { it.id }) { proj ->
+                            val isSelected = proj.id == currentProjectId
+                            Surface(
+                                onClick = {
+                                    showCodeView = false
+                                    showSavedSitesSheet = false
+                                    viewModel.loadWebsiteProject(proj)
+                                },
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f) else MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(
+                                    width = if (isSelected) 1.dp else 0.5.dp,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = proj.title.ifBlank { "Website" },
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            if (isSelected) {
+                                                Surface(
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    shape = CircleShape
+                                                ) {
+                                                    Text(
+                                                        text = strings.currentPlanBadge,
+                                                        color = Color.White,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        if (proj.prompt.isNotBlank()) {
+                                            Text(
+                                                text = proj.prompt,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        if (proj.usesDatabase || !proj.publishedUrl.isNullOrBlank()) {
+                                            Text(
+                                                text = buildString {
+                                                    if (proj.usesDatabase) append("Firebase DB")
+                                                    if (proj.usesDatabase && !proj.publishedUrl.isNullOrBlank()) append(" • ")
+                                                    if (!proj.publishedUrl.isNullOrBlank()) append("Published")
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = { viewModel.deleteWebsiteProject(proj.id) },
+                                        modifier = Modifier.size(42.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Delete,
+                                            contentDescription = strings.delete,
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+        }
+    }
 }
 
 @Composable
@@ -1246,10 +1405,30 @@ private fun WebsiteBuildStepsCard(steps: List<WebsiteBuildStep>) {
 
 private fun preparePreviewHtml(rawHtml: String, siteId: String): String {
     val guardCss = "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\"/>" +
-        "<style>html,body{max-width:100%;overflow-x:hidden;box-sizing:border-box;}*,*::before,*::after{box-sizing:border-box;}</style>"
+        "<style>html,body{min-height:100%;max-width:100%;overflow-x:hidden;box-sizing:border-box;margin:0;}*,*::before,*::after{box-sizing:border-box;}</style>"
     val safeSiteJson = JSONObject.quote(siteId)
     val dbScript = """
         <script>(function(){
+          try{
+            window.localStorage.getItem("__rx_test");
+          }catch(_){
+            var mem={};
+            var store={getItem:function(k){return Object.prototype.hasOwnProperty.call(mem,k)?mem[k]:null;},setItem:function(k,v){mem[String(k)]=String(v);},removeItem:function(k){delete mem[String(k)];},clear:function(){mem={};},key:function(i){return Object.keys(mem)[i]||null;},get length(){return Object.keys(mem).length;}};
+            try{Object.defineProperty(window,"localStorage",{value:store,configurable:true});}catch(e){}
+            try{Object.defineProperty(window,"sessionStorage",{value:store,configurable:true});}catch(e){}
+          }
+          window.addEventListener("DOMContentLoaded",function(){
+            setTimeout(function(){
+              try{
+                if(document.body){
+                  if(getComputedStyle(document.body).opacity==="0")document.body.style.opacity="1";
+                  document.querySelectorAll("[data-aos],.reveal,.fade-in,section,main").forEach(function(el){
+                    if(getComputedStyle(el).opacity==="0")el.style.opacity="1";
+                  });
+                }
+              }catch(e){}
+            },750);
+          });
           var pending={};var seq=0;
           window.__rxDbResolve=function(reqId,res){
             var cb=pending[reqId];if(!cb)return;delete pending[reqId];
@@ -1303,6 +1482,7 @@ private fun HtmlLiveWebView(
         modifier = Modifier.fillMaxSize(),
         factory = { context ->
             WebView(context).apply {
+                setBackgroundColor(android.graphics.Color.WHITE)
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView?, url: String?) {
                         super.onPageFinished(view, url)

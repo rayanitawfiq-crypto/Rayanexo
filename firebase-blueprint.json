@@ -73,6 +73,33 @@
       },
       "required": ["userId", "role", "content", "hasAttachment", "createdAt"]
     },
+    "WebsiteProject": {
+      "title": "WebsiteProject",
+      "description": "Auto-saved Website Studio project persisting HTML, DB setting, published Safari link, and full studio chat history across restarts.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "prompt": { "type": "string" },
+        "html": { "type": "string" },
+        "messagesJson": { "type": "string" },
+        "usesDatabase": { "type": "boolean" },
+        "publishedSiteId": { "type": "string" },
+        "publishedUrl": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "title",
+        "prompt",
+        "html",
+        "messagesJson",
+        "usesDatabase",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "SavedCreation": {
       "title": "SavedCreation",
       "description": "A saved AI creation (generated website HTML, AI image, or Video AI storyboard) in the user's library.",
@@ -232,6 +259,10 @@
     "/users/{userId}/creations/{creationId}": {
       "schema": { "$ref": "#/entities/SavedCreation" },
       "description": "User's saved websites, images, and video storyboards."
+    },
+    "/users/{userId}/websiteProjects/{projectId}": {
+      "schema": { "$ref": "#/entities/WebsiteProject" },
+      "description": "User's auto-saved Website Studio projects with full chat history and preview state."
     },
     "/publishedSites/{siteId}": {
       "schema": { "$ref": "#/entities/PublishedSite" },

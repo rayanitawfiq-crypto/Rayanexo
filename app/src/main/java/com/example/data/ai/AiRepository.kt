@@ -96,7 +96,7 @@ class AiRepository {
         Firebase.ai.generativeModel(
             modelName = modelId,
             generationConfig = generationConfig {
-                maxOutputTokens = 8192
+                maxOutputTokens = 16384
                 thinkingConfig = thinkingConfig {
                     thinkingLevel = level
                 }
@@ -106,10 +106,12 @@ class AiRepository {
                     buildString {
                         append(
                             "You are Rayanexo Website Studio. Output ONLY a complete, valid, self-contained single-file HTML5 document " +
-                                "starting with <!DOCTYPE html> and ending with </html>. Include modern responsive CSS inside <style> " +
-                                "and clean interactive JavaScript inside <script>. Do NOT wrap the output in markdown code fences " +
-                                "and do NOT include any prose outside the HTML.\n" +
-                                "- Ensure mobile-first responsiveness and zero horizontal overflow (`html, body { max-width: 100%; overflow-x: hidden; box-sizing: border-box; }`).\n" +
+                                "starting with <!DOCTYPE html> and ending with </html>. Write ALL CSS inside <style>...</style> " +
+                                "and ALL interactive JavaScript inside <script>...</script>. NEVER use external script or framework CDNs " +
+                                "(no cdn.tailwindcss.com, no unpkg, no React/Babel CDN), NEVER wrap output in markdown fences or prose, " +
+                                "and NEVER leave an empty root container or opacity:0 body — every UI section and text must render visibly in pure HTML+CSS immediately.\n" +
+                                "- Design must look modern, high-contrast, mobile-first, and responsive across phone & desktop viewports.\n" +
+                                "- Ensure zero horizontal overflow (`html, body { max-width: 100%; overflow-x: hidden; box-sizing: border-box; }`).\n" +
                                 "- Support RTL cleanly when the user writes in Kurdish or Arabic."
                         )
                         if (usesDatabase) {
@@ -172,7 +174,7 @@ class AiRepository {
             return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(msg) ||
                 TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in msg }
         }
-        return "parse" in msg || "stream" in msg || "serialization" in msg || "empty" in msg
+        return "parse" in msg || "stream" in msg || "serialization" in msg || "empty" in msg || "incomplete" in msg
     }
 
     private suspend fun <T> runWithFallback(
@@ -321,7 +323,7 @@ class AiRepository {
         studioHistoryContext: String = ""
     ): Flow<String> = flow {
         val fullPrompt = if (existingHtml.isNullOrBlank()) {
-            "Build a complete, responsive, visually polished single-file HTML5 website for:\n$prompt"
+            "Build a polished, responsive single-file HTML5 website/web-app with complete visible HTML UI (sections, cards, buttons, typography) and all CSS/JS inline for:\n$prompt"
         } else {
             buildString {
                 if (studioHistoryContext.isNotBlank()) {
@@ -350,41 +352,91 @@ class AiRepository {
                         emit(sanitizeHtmlOutput(buffer.toString()))
                     }
                 }
+                val finalSanitized = sanitizeHtmlOutput(buffer.toString())
+                if (!hasRenderableHtmlBody(finalSanitized)) {
+                    throw IllegalStateException("Website generation returned incomplete HTML.")
+                }
+                emit(finalSanitized)
             } catch (e: CancellationException) {
                 throw e
             } catch (streamErr: Exception) {
+                val partialSanitized = sanitizeHtmlOutput(buffer.toString())
+                if (hasRenderableHtmlBody(partialSanitized)) {
+                    emit(partialSanitized)
+                    return@runWithFallback
+                }
                 if (!isTransientAiFailure(streamErr) && buffer.isEmpty()) {
                     throw streamErr
                 }
-                Log.w(TAG, "Website stream interrupted, retrying unary generateContent: ${streamErr.message}")
+                Log.w(TAG, "Website stream interrupted/incomplete, retrying unary generateContent: ${streamErr.message}")
                 val unary = model.generateContent(fullPrompt)
                 val full = sanitizeHtmlOutput(unary.text.orEmpty())
-                if (full.isNotBlank()) {
-                    buffer.clear()
-                    buffer.append(full)
+                if (hasRenderableHtmlBody(full)) {
                     emit(full)
-                } else if (buffer.isEmpty()) {
-                    throw streamErr
+                } else {
+                    throw IllegalStateException("Website generation returned incomplete HTML.", streamErr)
                 }
-            }
-            if (buffer.isEmpty()) {
-                throw IllegalStateException("Website generation returned empty output.")
             }
         }
     }
 
     private fun sanitizeHtmlOutput(raw: String): String {
-        val trimmed = raw.trim()
-        return if (trimmed.startsWith("```")) {
-            trimmed
-                .removePrefix("```html")
+        var s = raw.trim()
+        val fenceMatch = Regex("```(?:html|HTML)?\\s*([\\s\\S]*?)```").find(s)
+        s = if (fenceMatch != null) {
+            fenceMatch.groupValues[1].trim()
+        } else {
+            s.removePrefix("```html")
                 .removePrefix("```HTML")
                 .removePrefix("```")
                 .removeSuffix("```")
                 .trim()
-        } else {
-            trimmed
         }
+        val docMatch = Regex("<!doctype\\s+html|<html\\b", RegexOption.IGNORE_CASE).find(s)
+        if (docMatch != null && docMatch.range.first > 0) {
+            s = s.substring(docMatch.range.first)
+        }
+        val endHtmlIdx = s.lastIndexOf("</html>", ignoreCase = true)
+        if (endHtmlIdx != -1) {
+            s = s.substring(0, endHtmlIdx + 7)
+        }
+        val openStyles = Regex("<style\\b", RegexOption.IGNORE_CASE).findAll(s).count()
+        val closeStyles = Regex("</style>", RegexOption.IGNORE_CASE).findAll(s).count()
+        if (openStyles > closeStyles) s += "\n</style>"
+        val openScripts = Regex("<script\\b", RegexOption.IGNORE_CASE).findAll(s).count()
+        val closeScripts = Regex("</script>", RegexOption.IGNORE_CASE).findAll(s).count()
+        if (openScripts > closeScripts) s += "\n</script>"
+        if (!Regex("<body\\b", RegexOption.IGNORE_CASE).containsMatchIn(s) &&
+            Regex("</head>", RegexOption.IGNORE_CASE).containsMatchIn(s)
+        ) {
+            s = s.replaceFirst(Regex("</head>", RegexOption.IGNORE_CASE), "</head><body>")
+        }
+        if (Regex("<body\\b", RegexOption.IGNORE_CASE).containsMatchIn(s) &&
+            !Regex("</body>", RegexOption.IGNORE_CASE).containsMatchIn(s)
+        ) {
+            s += "\n</body>"
+        }
+        if (Regex("<html\\b", RegexOption.IGNORE_CASE).containsMatchIn(s) &&
+            !Regex("</html>", RegexOption.IGNORE_CASE).containsMatchIn(s)
+        ) {
+            s += "\n</html>"
+        }
+        return s.trim()
+    }
+
+    private fun hasRenderableHtmlBody(html: String): Boolean {
+        if (html.length < 60) return false
+        if (!Regex("<[a-z][\\s\\S]*>", RegexOption.IGNORE_CASE).containsMatchIn(html)) return false
+        val bodyMatch = Regex("<body[^>]*>([\\s\\S]*?)</body>", RegexOption.IGNORE_CASE).find(html)
+        val slice = bodyMatch?.groupValues?.getOrNull(1) ?: html
+        val stripped = slice
+            .replace(Regex("<script[\\s\\S]*?</script>", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("<style[\\s\\S]*?</style>", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("<[^>]+>"), " ")
+            .trim()
+        val tagCount = Regex("<(div|section|header|main|h1|h2|p|nav|button|a|ul|li|canvas|svg|form)\\b", RegexOption.IGNORE_CASE)
+            .findAll(slice).count()
+        return stripped.isNotEmpty() || tagCount >= 2
     }
 
     private fun mapAspectRatio(ratio: String): AspectRatio = when (ratio) {
@@ -495,34 +547,49 @@ class AiRepository {
         plan: VideoStoryboardPlan,
         aspectRatio: String,
         style: String
-    ): List<Bitmap> = coroutineScope {
+    ): List<Bitmap> {
         val shotPrompts = if (plan.scenes.isNotEmpty()) {
             plan.scenes.take(3).mapIndexed { idx, scene ->
-                "${plan.veoPrompt}. Shot ${idx + 1}: ${scene.visualDescription}. ${scene.cameraMovement}. Cinema 720p still"
+                "${scene.visualDescription.ifBlank { plan.veoPrompt }}, ${scene.cameraMovement}, crisp 720p photograph, shot ${idx + 1}"
             }
         } else {
             listOf(
-                "${plan.veoPrompt}, opening establishing cinema frame",
-                "${plan.veoPrompt}, dynamic closeup cinema frame"
+                "${plan.veoPrompt}, opening wide establishing photograph",
+                "${plan.veoPrompt}, dynamic close-up cinema photograph",
+                "${plan.veoPrompt}, atmospheric finale photograph"
             )
         }
 
-        val jobs = shotPrompts.map { shotPrompt ->
-            async {
+        val models = listOf("gemini-nano-banana-2.1", "gemini-3.1-flash-lite-image")
+        val bitmaps = mutableListOf<Bitmap>()
+        var lastError: Exception? = null
+
+        for (shotPrompt in shotPrompts) {
+            for (modelId in models) {
                 try {
-                    generateImage(
+                    val bmp = generateImage(
                         prompt = shotPrompt,
                         style = style,
-                        aspectRatio = aspectRatio
+                        aspectRatio = aspectRatio,
+                        modelName = modelId
                     )
+                    bitmaps.add(bmp)
+                    break
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    Log.w(TAG, "Scene frame skipped: ${e.message}")
-                    null
+                    lastError = e
+                    Log.w(TAG, "Video keyframe attempt failed on $modelId: ${e.message}")
+                    if (!isTransientAiFailure(e) && !e.message.orEmpty().contains("No image", ignoreCase = true)) {
+                        throw e
+                    }
                 }
             }
         }
-        jobs.awaitAll().filterNotNull()
+
+        if (bitmaps.isEmpty()) {
+            throw lastError ?: IllegalStateException("Could not generate video frames. Please try again.")
+        }
+        return bitmaps
     }
 }

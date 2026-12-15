@@ -238,7 +238,11 @@ data class AppStrings(
     val aiProductionPromptLabel: String,
     val sceneLabel: String,
     val cameraLabel: String,
-    val audioLabel: String
+    val audioLabel: String,
+    val savedSitesBtn: String,
+    val savedSitesTitle: String,
+    val noSavedSites: String,
+    val autoSavedNote: String
 )
 
 val EnglishStrings = AppStrings(
@@ -441,12 +445,16 @@ val EnglishStrings = AppStrings(
     videoStagePlan = "1/3 Directing scenes & camera motion...",
     videoStageFrames = "2/3 Generating 720p AI scene frames...",
     videoStageRender = "3/3 Encoding playable 720p MP4 video...",
-    downloadVideoLabel = "Download MP4",
+    downloadVideoLabel = "Save to Device (MP4)",
     shareVideoLabel = "Share Video",
     aiProductionPromptLabel = "AI Production Prompt",
     sceneLabel = "Scene",
     cameraLabel = "Camera",
-    audioLabel = "Audio"
+    audioLabel = "Audio",
+    savedSitesBtn = "Saved Sites",
+    savedSitesTitle = "Saved Websites",
+    noSavedSites = "No saved websites yet. Create one to auto-save with chat.",
+    autoSavedNote = "Auto-saved with chat"
 )
 
 val KurdishStrings = AppStrings(
@@ -649,12 +657,16 @@ val KurdishStrings = AppStrings(
     videoStagePlan = "١/٣ ئامادەکرنا دیمەن و جوڵا کامێرایێ...",
     videoStageFrames = "٢/٣ دروستکرنا دیمەنێن 720p ب ئەی ئای...",
     videoStageRender = "٣/٣ ڕەندەرکرنا فایلێ ڤیدیۆیا 720p MP4...",
-    downloadVideoLabel = "داگرتنا MP4",
+    downloadVideoLabel = "هەڵگرتن ل مۆبایلێ (MP4)",
     shareVideoLabel = "بەلاڤکرنا ڤیدیۆیێ",
     aiProductionPromptLabel = "پرۆمپتێ بەرهەمئینانێ",
     sceneLabel = "دیمەن",
     cameraLabel = "کامێرا",
-    audioLabel = "دەنگ"
+    audioLabel = "دەنگ",
+    savedSitesBtn = "سایتێن هەڵگرتی",
+    savedSitesTitle = "سایتێن من یێن هەڵگرتی",
+    noSavedSites = "هێشتا چ سایت نەهاتینە هەڵگرتن. سایتەکی چێکە دێ دگەل چاتێ سەیڤ ببیت.",
+    autoSavedNote = "دگەل چاتێ هاتە هەڵگرتن"
 )
 
 val ArabicStrings = AppStrings(
@@ -857,12 +869,16 @@ val ArabicStrings = AppStrings(
     videoStagePlan = "١/٣ إخراج المشاهد وحركة الكاميرا...",
     videoStageFrames = "٢/٣ توليد لقطات AI بدقة 720p...",
     videoStageRender = "٣/٣ معالجة وإنتاج ملف فيديو 720p MP4...",
-    downloadVideoLabel = "تحميل MP4",
+    downloadVideoLabel = "حفظ في الجهاز (MP4)",
     shareVideoLabel = "مشاركة الفيديو",
     aiProductionPromptLabel = "وصف الإنتاج بالذكاء الاصطناعي",
     sceneLabel = "المشهد",
     cameraLabel = "الكاميرا",
-    audioLabel = "الصوت"
+    audioLabel = "الصوت",
+    savedSitesBtn = "مواقعي المحفوظة",
+    savedSitesTitle = "مواقع الويب المحفوظة",
+    noSavedSites = "لا توجد مواقع محفوظة بعد. أنشئ موقعاً ليُحفظ تلقائياً مع المحادثة.",
+    autoSavedNote = "تم الحفظ تلقائياً مع المحادثة"
 )
 
 fun stringsFor(language: AppLanguage): AppStrings = when (language) {

@@ -114,6 +114,50 @@ object ShareUtils {
         }
     }
 
+    fun saveVideoToDevice(
+        context: Context,
+        sourcePath: String,
+        fileName: String = "rayanexo-video-${System.currentTimeMillis()}.mp4"
+    ): Result<String> {
+        val src = File(sourcePath)
+        if (!src.exists() || src.length() <= 0L) {
+            return Result.failure(IllegalStateException("Video file not found"))
+        }
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q) {
+            return Result.failure(UnsupportedOperationException("USE_SAF"))
+        }
+        return try {
+            val resolver = context.contentResolver
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Video.Media.DISPLAY_NAME, fileName)
+                put(android.provider.MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(
+                    android.provider.MediaStore.Video.Media.RELATIVE_PATH,
+                    "${android.os.Environment.DIRECTORY_MOVIES}/Rayanexo"
+                )
+                put(android.provider.MediaStore.Video.Media.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                ?: return Result.failure(IllegalStateException("MediaStore insert failed"))
+            try {
+                resolver.openOutputStream(uri)?.use { out ->
+                    src.inputStream().use { input -> input.copyTo(out) }
+                } ?: return Result.failure(IllegalStateException("Unable to open output stream"))
+                val doneValues = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.Video.Media.IS_PENDING, 0)
+                }
+                resolver.update(uri, doneValues, null, null)
+                Result.success(uri.toString())
+            } catch (e: Exception) {
+                resolver.delete(uri, null, null)
+                Result.failure(e)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to save video to MediaStore", e)
+            Result.failure(e)
+        }
+    }
+
     fun openWebUrl(context: Context, url: String) {
         try {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))

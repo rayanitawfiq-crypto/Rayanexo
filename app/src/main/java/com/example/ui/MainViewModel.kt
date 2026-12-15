@@ -29,6 +29,7 @@ import com.example.data.model.SavedCreation
 import com.example.data.model.SubscriptionPlan
 import com.example.data.model.UserProfile
 import com.example.data.model.VideoStoryboardPlan
+import com.example.data.model.WebsiteProject
 import com.example.data.model.defaultPaymentConfigs
 import com.example.data.model.isAdminAccount
 import com.example.data.model.videoCreditCostFor
@@ -139,6 +140,7 @@ class MainViewModel(
     private val _currentUserEmail = MutableStateFlow(Firebase.auth.currentUser?.email)
 
     private fun lastChatPrefKey(uid: String) = "last_chat_id_$uid"
+    private fun lastWebsitePrefKey(uid: String) = "last_web_project_$uid"
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val userProfile: StateFlow<UserProfile?> = _currentUserId
@@ -249,6 +251,27 @@ class MainViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), StreamState.Success(emptyList()))
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val websiteProjectsState: StateFlow<StreamState<List<WebsiteProject>>> = _currentUserId
+        .flatMapLatest { uid ->
+            if (uid.isNullOrBlank()) {
+                flowOf(StreamState.Success(emptyList()))
+            } else {
+                repository.observeWebsiteProjects(uid)
+                    .map<List<WebsiteProject>, StreamState<List<WebsiteProject>>> { StreamState.Success(it) }
+                    .catch { error ->
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        val root = firestoreError ?: error
+                        Log.w(TAG, "Error observing website projects", root)
+                        emit(StreamState.Error(root.message ?: "Failed to load saved sites"))
+                    }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), StreamState.Success(emptyList()))
+
     private val _selectedChatId = MutableStateFlow(
         initialUserId?.let { prefs?.getString(lastChatPrefKey(it), null) }
     )
@@ -299,6 +322,11 @@ class MainViewModel(
     val websiteBuildSteps: StateFlow<List<WebsiteBuildStep>> = _websiteBuildSteps.asStateFlow()
     private val _websiteUseDatabase = MutableStateFlow(false)
     val websiteUseDatabase: StateFlow<Boolean> = _websiteUseDatabase.asStateFlow()
+    private val _currentWebsiteProjectId = MutableStateFlow(
+        initialUserId?.let { prefs?.getString(lastWebsitePrefKey(it), null) }
+    )
+    val currentWebsiteProjectId: StateFlow<String?> = _currentWebsiteProjectId.asStateFlow()
+    private var userStartedNewWebsite = false
     private val _publishedSiteId = MutableStateFlow<String?>(null)
     val publishedSiteId: StateFlow<String?> = _publishedSiteId.asStateFlow()
     private val _publishedSiteUrl = MutableStateFlow("")
@@ -337,6 +365,23 @@ class MainViewModel(
                 repository.ensureUserProfile(user)
             }
         }
+        viewModelScope.launch {
+            websiteProjectsState.collect { st ->
+                val projects = (st as? StreamState.Success)?.data ?: return@collect
+                val uid = _currentUserId.value ?: return@collect
+                if (projects.isNotEmpty() &&
+                    !userStartedNewWebsite &&
+                    _websiteState.value is GenerationUiState.Idle &&
+                    _websiteMessages.value.isEmpty()
+                ) {
+                    val savedLastId = prefs?.getString(lastWebsitePrefKey(uid), null)
+                    val target = projects.firstOrNull { it.id == savedLastId } ?: projects.firstOrNull()
+                    if (target != null) {
+                        loadWebsiteProject(target)
+                    }
+                }
+            }
+        }
     }
 
     fun onAuthStateChanged(user: FirebaseUser?) {
@@ -347,14 +392,18 @@ class MainViewModel(
 
         if (user != null) {
             if (previousUid != newUid) {
+                userStartedNewWebsite = false
                 _selectedChatId.value = prefs?.getString(lastChatPrefKey(user.uid), null)
+                _currentWebsiteProjectId.value = prefs?.getString(lastWebsitePrefKey(user.uid), null)
                 ensureProfileJob = viewModelScope.launch {
                     repository.ensureUserProfile(user)
                 }
             }
         } else {
             ensureProfileJob = null
+            userStartedNewWebsite = false
             _selectedChatId.value = null
+            _currentWebsiteProjectId.value = null
             _chatStreamingText.value = null
             _isChatSending.value = false
             _chatError.value = null
@@ -611,6 +660,12 @@ class MainViewModel(
     }
 
     fun startNewWebsite() {
+        val uid = _currentUserId.value
+        userStartedNewWebsite = true
+        _currentWebsiteProjectId.value = null
+        if (!uid.isNullOrBlank()) {
+            prefs?.edit()?.remove(lastWebsitePrefKey(uid))?.apply()
+        }
         _websiteState.value = GenerationUiState.Idle
         _websitePrompt.value = ""
         _websiteMessages.value = emptyList()
@@ -618,6 +673,146 @@ class MainViewModel(
         _publishedSiteId.value = null
         _publishedSiteUrl.value = ""
         _isPublishingWebsite.value = false
+    }
+
+    private fun serializeWebsiteMessages(messages: List<WebsiteStudioMessage>): String {
+        val arr = JSONArray()
+        messages.takeLast(36).forEach { m ->
+            arr.put(JSONObject().apply {
+                put("id", m.id)
+                put("role", if (m.role == "model") "model" else "user")
+                put("content", m.content.take(2000))
+                put("usesDatabase", m.usesDatabase)
+                put("isEdit", m.isEdit)
+                put("siteTitle", m.siteTitle.take(100))
+                put("rawPrompt", m.rawPrompt.take(1200))
+            })
+        }
+        return arr.toString().take(100000)
+    }
+
+    private fun parseWebsiteMessages(
+        json: String,
+        fallbackPrompt: String,
+        fallbackTitle: String,
+        usesDb: Boolean
+    ): List<WebsiteStudioMessage> {
+        val parsed = mutableListOf<WebsiteStudioMessage>()
+        try {
+            val arr = JSONArray(json.ifBlank { "[]" })
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                parsed.add(
+                    WebsiteStudioMessage(
+                        id = obj.optString("id", "wmsg_$i"),
+                        role = if (obj.optString("role") == "model") "model" else "user",
+                        content = obj.optString("content", ""),
+                        usesDatabase = obj.optBoolean("usesDatabase", false) || obj.optBoolean("useDb", false),
+                        isEdit = obj.optBoolean("isEdit", false),
+                        siteTitle = obj.optString("siteTitle", ""),
+                        rawPrompt = obj.optString("rawPrompt", "")
+                    )
+                )
+            }
+        } catch (_: Exception) {
+        }
+        if (parsed.isEmpty()) {
+            parsed.add(
+                WebsiteStudioMessage(
+                    id = "wrest_u_${System.currentTimeMillis()}",
+                    role = "user",
+                    content = fallbackPrompt.ifBlank { fallbackTitle },
+                    usesDatabase = usesDb
+                )
+            )
+            parsed.add(
+                WebsiteStudioMessage(
+                    id = "wrest_m_${System.currentTimeMillis()}",
+                    role = "model",
+                    content = fallbackTitle.ifBlank { "Website" },
+                    usesDatabase = usesDb,
+                    isEdit = false,
+                    siteTitle = fallbackTitle.ifBlank { "Website" },
+                    rawPrompt = ""
+                )
+            )
+        }
+        return parsed
+    }
+
+    private suspend fun persistCurrentWebsiteProject(
+        uid: String,
+        siteTitleOverride: String? = null
+    ) {
+        val html = (_websiteState.value as? GenerationUiState.Success)?.data
+            ?: (_websiteState.value as? GenerationUiState.Streaming)?.partialText
+            ?: return
+        if (html.isBlank()) return
+        val messages = _websiteMessages.value
+        val lastUserPrompt = messages.lastOrNull { it.role == "user" }?.content
+            ?: _websitePrompt.value
+        val title = (siteTitleOverride?.takeIf { it.isNotBlank() }
+            ?: messages.lastOrNull { it.siteTitle.isNotBlank() }?.siteTitle
+            ?: Regex("<title[^>]*>([^<]+)</title>", RegexOption.IGNORE_CASE)
+                .find(html)?.groupValues?.getOrNull(1)?.trim()
+            ?: lastUserPrompt.ifBlank { "Rayanexo Site" })
+            .take(140)
+        val res = repository.saveWebsiteProject(
+            userId = uid,
+            existingProjectId = _currentWebsiteProjectId.value,
+            title = title,
+            prompt = lastUserPrompt.ifBlank { title },
+            html = html,
+            messagesJson = serializeWebsiteMessages(messages),
+            usesDatabase = _websiteUseDatabase.value,
+            publishedSiteId = _publishedSiteId.value,
+            publishedUrl = _publishedSiteUrl.value.takeIf { it.isNotBlank() }
+        )
+        res.getOrNull()?.let { savedId ->
+            _currentWebsiteProjectId.value = savedId
+            prefs?.edit()?.putString(lastWebsitePrefKey(uid), savedId)?.apply()
+        }
+    }
+
+    fun loadWebsiteProject(project: WebsiteProject) {
+        val uid = _currentUserId.value
+        userStartedNewWebsite = false
+        _currentWebsiteProjectId.value = project.id
+        if (!uid.isNullOrBlank() && project.id.isNotBlank()) {
+            prefs?.edit()?.putString(lastWebsitePrefKey(uid), project.id)?.apply()
+        }
+        _websiteUseDatabase.value = project.usesDatabase
+        _websitePrompt.value = project.prompt
+        _websiteMessages.value = parseWebsiteMessages(
+            json = project.messagesJson,
+            fallbackPrompt = project.prompt,
+            fallbackTitle = project.title,
+            usesDb = project.usesDatabase
+        )
+        _websiteBuildSteps.value = emptyList()
+        val pubId = project.publishedSiteId?.takeIf { it.isNotBlank() }
+        val portalBase = billingSettings.value.effective().webPortalUrl
+            .substringBefore("?")
+            .trimEnd('/')
+        _publishedSiteId.value = pubId
+        _publishedSiteUrl.value = project.publishedUrl?.takeIf { it.isNotBlank() }
+            ?: pubId?.let { "$portalBase/?site=$it" }.orEmpty()
+        _websiteState.value = if (project.html.isNotBlank()) {
+            GenerationUiState.Success(project.html)
+        } else {
+            GenerationUiState.Idle
+        }
+    }
+
+    fun deleteWebsiteProject(projectId: String) {
+        val uid = _currentUserId.value ?: return
+        viewModelScope.launch {
+            if (_currentWebsiteProjectId.value == projectId) {
+                _currentWebsiteProjectId.value = null
+                prefs?.edit()?.remove(lastWebsitePrefKey(uid))?.apply()
+            }
+            repository.deleteWebsiteProject(uid, projectId)
+        }
     }
 
     private fun initialBuildSteps(useDb: Boolean): List<WebsiteBuildStep> = buildList {
@@ -674,6 +869,7 @@ class MainViewModel(
 
         viewModelScope.launch {
             val uid = awaitUserReady() ?: return@launch
+            userStartedNewWebsite = false
             _websitePrompt.value = cleanPrompt
             _websiteMessages.value = _websiteMessages.value + WebsiteStudioMessage(
                 id = "wuser_${System.currentTimeMillis()}",
@@ -725,6 +921,7 @@ class MainViewModel(
                         rawPrompt = cleanPrompt
                     )
                     _websiteState.value = GenerationUiState.Success(finalHtml)
+                    persistCurrentWebsiteProject(uid, siteTitleOverride = extractedTitle)
                 } else {
                     _websiteBuildSteps.value = emptyList()
                     _websiteState.value = GenerationUiState.Error("Generated website was empty.")
@@ -743,6 +940,17 @@ class MainViewModel(
     }
 
     fun loadWebsiteFromLibrary(creation: SavedCreation) {
+        val projects = (websiteProjectsState.value as? StreamState.Success)?.data.orEmpty()
+        val matched = projects.firstOrNull {
+            (creation.title.isNotBlank() && it.title == creation.title) ||
+                (creation.content.isNotBlank() && it.html == creation.content)
+        }
+        if (matched != null) {
+            loadWebsiteProject(matched)
+            return
+        }
+        userStartedNewWebsite = false
+        _currentWebsiteProjectId.value = null
         _websitePrompt.value = creation.prompt
         _websiteMessages.value = listOf(
             WebsiteStudioMessage(
@@ -825,6 +1033,7 @@ class MainViewModel(
                             content = html
                         )
                     }
+                    persistCurrentWebsiteProject(uid, siteTitleOverride = titleText)
                     _bannerMessage.value = readyMsg
                 } else {
                     _bannerMessage.value = res.exceptionOrNull()?.localizedMessage ?: "Publish failed"
@@ -1040,11 +1249,14 @@ class MainViewModel(
                     aspectRatio = aspectRatio,
                     style = style
                 )
+                if (keyframes.isEmpty()) {
+                    throw IllegalStateException("Could not render video frames. Please try again.")
+                }
                 val leadKeyframe = keyframes.firstOrNull()
 
                 val videoId = "vid_${System.currentTimeMillis()}"
                 _videoState.value = GenerationUiState.Loading(stageRenderMsg)
-                val mp4File = if (cacheDir != null && keyframes.isNotEmpty()) {
+                val mp4File = if (cacheDir != null) {
                     VideoEncoderUtils.encodeAnimatedVideoMp4(
                         cacheDir = cacheDir,
                         videoId = videoId,

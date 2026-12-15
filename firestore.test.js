@@ -106,18 +106,35 @@ test("User profile create, preferences, credits, self-upgrade block, and admin u
     })
   );
 
-  // Reject exceeding free daily chat limit
+  // Reject exceeding free daily chat limit (free = 30)
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       dailyDate: "2026-12-12",
-      chatUsedToday: 21,
+      chatUsedToday: 31,
       imageUsedToday: 2,
       videoUsedToday: 15,
       updatedAt: new Date(Date.now() - 100),
     })
   );
 
-  // Admin can upgrade Alice to ultra, unlocking ultra limits
+  // Admin can upgrade Alice to starter (1000 video credits unlocked) and ultra
+  await assertSucceeds(
+    adminDb.collection("users").doc(ALICE_UID).update({
+      plan: "starter",
+      updatedAt: new Date(Date.now() - 80),
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      dailyDate: "2026-12-12",
+      chatUsedToday: 500,
+      imageUsedToday: 80,
+      videoUsedToday: 1000,
+      updatedAt: new Date(Date.now() - 60),
+    })
+  );
+
   await assertSucceeds(
     adminDb.collection("users").doc(ALICE_UID).update({
       plan: "ultra",
@@ -128,9 +145,9 @@ test("User profile create, preferences, credits, self-upgrade block, and admin u
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).update({
       dailyDate: "2026-12-12",
-      chatUsedToday: 500,
-      imageUsedToday: 80,
-      videoUsedToday: 900,
+      chatUsedToday: 3500,
+      imageUsedToday: 500,
+      videoUsedToday: 7000,
       updatedAt: new Date(Date.now() - 10),
     })
   );
@@ -363,4 +380,74 @@ test("Published sites public Safari viewing, owner-only editing, and optional Fi
       updatedAt: past,
     })
   );
+});
+
+test("Website studio projects auto-save with chat history and cross-user isolation", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const past = new Date(Date.now() - 5000);
+
+  const projectRef = aliceDb
+    .collection("users")
+    .doc(ALICE_UID)
+    .collection("websiteProjects")
+    .doc("web_proj_1");
+
+  await assertSucceeds(
+    projectRef.set({
+      userId: ALICE_UID,
+      title: "Kurdistan Cafe",
+      prompt: "Create a modern cafe menu website",
+      html: "<!DOCTYPE html><html><body><h1>Kurdistan Cafe</h1></body></html>",
+      messagesJson: JSON.stringify([
+        { role: "user", content: "Create a modern cafe menu website" },
+        { role: "model", siteTitle: "Kurdistan Cafe" },
+      ]),
+      usesDatabase: true,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  await assertSucceeds(
+    projectRef.update({
+      title: "Kurdistan Specialty Coffee",
+      prompt: "Add online table reservation",
+      html: "<!DOCTYPE html><html><body><h1>Kurdistan Specialty Coffee</h1></body></html>",
+      messagesJson: JSON.stringify([
+        { role: "user", content: "Create a modern cafe menu website" },
+        { role: "model", siteTitle: "Kurdistan Cafe" },
+        { role: "user", content: "Add online table reservation" },
+        { role: "model", siteTitle: "Kurdistan Specialty Coffee", isEdit: true },
+      ]),
+      usesDatabase: true,
+      publishedSiteId: "site_cafe_1",
+      publishedUrl: "https://gen-lang-client-0573799413.web.app/?site=site_cafe_1",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("websiteProjects").get()
+  );
+
+  // Unauthenticated and cross-user access must fail
+  await assertFails(
+    unauthDb.collection("users").doc(ALICE_UID).collection("websiteProjects").get()
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("websiteProjects").get()
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("websiteProjects").doc("web_proj_1").update({
+      title: "Hijacked",
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("websiteProjects").doc("web_proj_1").delete()
+  );
+
+  await assertSucceeds(projectRef.delete());
 });

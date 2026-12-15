@@ -42,24 +42,24 @@ service cloud.firestore {
     }
 
     function chatLimitFor(plan) {
-      return plan == 'business' ? 2500
-        : (plan == 'ultra' ? 1000
-          : (plan == 'pro' ? 400
-            : (plan == 'starter' ? 150 : 20)));
+      return plan == 'business' ? 10000
+        : (plan == 'ultra' ? 4000
+          : (plan == 'pro' ? 1500
+            : (plan == 'starter' ? 500 : 30)));
     }
 
     function imageLimitFor(plan) {
-      return plan == 'business' ? 300
-        : (plan == 'ultra' ? 120
-          : (plan == 'pro' ? 50
-            : (plan == 'starter' ? 20 : 3)));
+      return plan == 'business' ? 1500
+        : (plan == 'ultra' ? 600
+          : (plan == 'pro' ? 250
+            : (plan == 'starter' ? 80 : 5)));
     }
 
     function videoLimitFor(plan) {
-      return plan == 'business' ? 3500
-        : (plan == 'ultra' ? 1500
-          : (plan == 'pro' ? 600
-            : (plan == 'starter' ? 250 : 50)));
+      return plan == 'business' ? 20000
+        : (plan == 'ultra' ? 7500
+          : (plan == 'pro' ? 3000
+            : (plan == 'starter' ? 1000 : 50)));
     }
 
     function isValidUserProfile(data, userId) {
@@ -109,6 +109,19 @@ service cloud.firestore {
              (!('aspectRatio' in data) || (data.aspectRatio is string && data.aspectRatio.size() <= 16)) &&
              (!('style' in data) || (data.style is string && data.style.size() <= 60)) &&
              (!('duration' in data) || (data.duration is string && data.duration.size() <= 16)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWebsiteProject(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+             data.prompt is string && data.prompt.size() >= 1 && data.prompt.size() <= 4000 &&
+             data.html is string && data.html.size() >= 1 && data.html.size() <= 350000 &&
+             data.messagesJson is string && data.messagesJson.size() >= 2 && data.messagesJson.size() <= 100000 &&
+             data.usesDatabase is bool &&
+             (!('publishedSiteId' in data) || (data.publishedSiteId is string && data.publishedSiteId.size() <= 128)) &&
+             (!('publishedUrl' in data) || (data.publishedUrl is string && data.publishedUrl.size() <= 400)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -296,6 +309,36 @@ service cloud.firestore {
                          ]);
 
         allow delete: if isOwner(userId) && isValidId(creationId);
+      }
+
+      match /websiteProjects/{projectId} {
+        allow get: if isOwner(userId) && isValidId(projectId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(projectId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'prompt', 'html', 'messagesJson',
+                           'usesDatabase', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'prompt', 'html', 'messagesJson',
+                           'usesDatabase', 'publishedSiteId', 'publishedUrl',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidWebsiteProject(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(projectId) &&
+                         isValidWebsiteProject(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'prompt', 'html', 'messagesJson',
+                           'usesDatabase', 'publishedSiteId', 'publishedUrl', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(projectId);
       }
     }
 

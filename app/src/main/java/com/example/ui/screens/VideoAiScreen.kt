@@ -338,10 +338,21 @@ fun VideoAiScreen(
                             }
                             VideoResultChatCard(
                                 res = res,
-                                onCopyPrompt = { clipboard.setText(AnnotatedString(res.plan.veoPrompt)) },
                                 onDownloadMp4 = {
-                                    videoIdxPendingExport = idx
-                                    exportMp4Launcher.launch("rayanexo-video-720p.mp4")
+                                    val path = res.videoFilePath
+                                    if (!path.isNullOrBlank()) {
+                                        val saved = ShareUtils.saveVideoToDevice(
+                                            context = context,
+                                            sourcePath = path,
+                                            fileName = "rayanexo-${res.id}.mp4"
+                                        )
+                                        if (saved.isSuccess) {
+                                            viewModel.showBanner(strings.savedSuccess)
+                                        } else {
+                                            videoIdxPendingExport = idx
+                                            exportMp4Launcher.launch("rayanexo-video-720p.mp4")
+                                        }
+                                    }
                                 },
                                 onShareMp4 = {
                                     res.videoFilePath?.let { path ->
@@ -542,7 +553,6 @@ fun VideoAiScreen(
 @Composable
 private fun VideoResultChatCard(
     res: GeneratedVideoResult,
-    onCopyPrompt: () -> Unit,
     onDownloadMp4: () -> Unit,
     onShareMp4: () -> Unit,
     onDownloadKeyframe: () -> Unit
@@ -560,7 +570,7 @@ private fun VideoResultChatCard(
     AppleGroupedSurface {
         Text(res.plan.title, style = MaterialTheme.typography.titleLarge)
         Text(
-            text = "720p HD • ${res.duration} • ${res.aspectRatio} • ${res.plan.visualMood}",
+            text = "720p HD • ${res.duration} • ${res.aspectRatio} • ${res.style}",
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary
         )
@@ -609,7 +619,7 @@ private fun VideoResultChatCard(
             }
         }
 
-        // Download / Share / Copy Action Row
+        // Save to Device / Share Action Row
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -628,57 +638,10 @@ private fun VideoResultChatCard(
                     Text(strings.shareVideoLabel, style = MaterialTheme.typography.labelLarge, maxLines = 1)
                 }
             } else if (res.keyframeBitmap != null) {
-                AppleTintedPillButton(onClick = onDownloadKeyframe) {
+                ApplePrimaryButton(onClick = onDownloadKeyframe) {
                     Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(strings.downloadPng, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                }
-            }
-            AppleTintedPillButton(onClick = onCopyPrompt) {
-                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(strings.copyVeoPrompt, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-            }
-        }
-
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(12.dp)) {
-                Text(
-                    text = strings.aiProductionPromptLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(res.plan.veoPrompt, style = MaterialTheme.typography.bodyMedium)
-            }
-        }
-
-        res.plan.scenes.forEachIndexed { idx, scene ->
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = "${strings.sceneLabel} ${idx + 1} (${scene.timeRange})",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(scene.visualDescription, style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        text = "${strings.cameraLabel}: ${scene.cameraMovement} • ${strings.audioLabel}: ${scene.audioCue}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
         }

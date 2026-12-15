@@ -117,6 +117,7 @@ const state = {
   attachedImage: null,
   attachedFile: null,
   creations: [],
+  websiteProjects: [],
   paymentConfigs: [...DEFAULT_PAYMENT_METHODS],
   billingSettings: {
     iqdPerUsd: 1690,
@@ -134,6 +135,7 @@ const state = {
   adminOrderFilter: "pending",
   libraryFilter: "all",
   webState: {
+    projectId: null,
     html: "",
     title: "",
     mode: "preview",
@@ -147,6 +149,7 @@ const state = {
     publishedSiteId: null,
     publishedUrl: "",
     publishing: false,
+    userStartedNew: false,
   },
   imageState: { ratio: "1:1", style: "Photorealistic", items: [], pending: null, loading: false },
   videoState: { duration: "10s", ratio: "16:9", style: "Cinematic", items: [], pending: null, stageText: "", loading: false },
@@ -348,15 +351,40 @@ function buildPublicSiteUrl(siteId) {
   return `${clean}?site=${encodeURIComponent(siteId)}`;
 }
 
-function injectRayanexoDbRuntime(rawHtml, siteId) {
+function injectRayanexoDbRuntime(rawHtml, siteId, initialZoom = 1) {
   const html = String(rawHtml || "");
-  const guardCss = `<meta name="viewport" content="width=device-width, initial-scale=1.0"/><style>html,body{max-width:100%;overflow-x:hidden;box-sizing:border-box;}*,*::before,*::after{box-sizing:border-box;}</style>`;
+  const guardCss = `<meta name="viewport" content="width=device-width, initial-scale=1.0"/><style>html,body{min-height:100%;max-width:100%;overflow-x:hidden;box-sizing:border-box;margin:0;}*,*::before,*::after{box-sizing:border-box;}</style>`;
   const bridgeJs = `<script>(function(){
+    try{
+      window.localStorage.getItem("__rx_test");
+    }catch(_){
+      var mem={};
+      var store={getItem:function(k){return Object.prototype.hasOwnProperty.call(mem,k)?mem[k]:null;},setItem:function(k,v){mem[String(k)]=String(v);},removeItem:function(k){delete mem[String(k)];},clear:function(){mem={};},key:function(i){return Object.keys(mem)[i]||null;},get length(){return Object.keys(mem).length;}};
+      try{Object.defineProperty(window,"localStorage",{value:store,configurable:true});}catch(e){}
+      try{Object.defineProperty(window,"sessionStorage",{value:store,configurable:true});}catch(e){}
+    }
+    var z=${Number(initialZoom) || 1};
+    if(z!==1){try{document.documentElement.style.zoom=String(z);}catch(e){}}
     var pending={};var seq=0;
     window.addEventListener("message",function(ev){
-      var d=ev.data;if(!d||!d.__rayanexoDbRes||!pending[d.reqId])return;
+      var d=ev.data;if(!d)return;
+      if(d.__rxZoom!=null){try{document.documentElement.style.zoom=String(d.__rxZoom);}catch(e){}return;}
+      if(!d.__rayanexoDbRes||!pending[d.reqId])return;
       var cb=pending[d.reqId];delete pending[d.reqId];
       if(d.error)cb.reject(new Error(d.error));else cb.resolve(d.result);
+    });
+    window.addEventListener("DOMContentLoaded",function(){
+      setTimeout(function(){
+        try{
+          if(document.body){
+            var cs=getComputedStyle(document.body);
+            if(cs.opacity==="0")document.body.style.opacity="1";
+            document.querySelectorAll("[data-aos],.reveal,.fade-in,section,main").forEach(function(el){
+              if(getComputedStyle(el).opacity==="0")el.style.opacity="1";
+            });
+          }
+        }catch(e){}
+      },750);
     });
     function call(op,col,id,data){
       return new Promise(function(resolve,reject){
@@ -566,8 +594,26 @@ async function initFirebase() {
         state.chats = [];
         state.messages = [];
         state.creations = [];
+        state.websiteProjects = [];
         state.userOrders = [];
         state.adminOrders = [];
+        state.webState = {
+          projectId: null,
+          html: "",
+          title: "",
+          mode: "preview",
+          viewport: "mobile",
+          loading: false,
+          useDb: false,
+          messages: [],
+          steps: [],
+          fullscreenOpen: false,
+          zoom: 1,
+          publishedSiteId: null,
+          publishedUrl: "",
+          publishing: false,
+          userStartedNew: false,
+        };
       }
       renderAll();
     });
@@ -666,6 +712,26 @@ function subscribeUserData(user) {
     onSnapshot(creationsQ, (snap) => {
       state.creations = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       if (state.section === "LIBRARY") renderScreenBody();
+    })
+  );
+
+  const webProjectsQ = query(collection(state.db, "users", user.uid, "websiteProjects"), orderBy("updatedAt", "desc"), limit(40));
+  state.unsubs.push(
+    onSnapshot(webProjectsQ, (snap) => {
+      state.websiteProjects = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      if (
+        !state.webState.loading &&
+        !state.webState.userStartedNew &&
+        !state.webState.projectId &&
+        !state.webState.html &&
+        state.webState.messages.length === 0 &&
+        state.websiteProjects.length > 0
+      ) {
+        const lastId = localStorage.getItem(`last_web_project_${user.uid}`);
+        const target = state.websiteProjects.find((p) => p.id === lastId) || state.websiteProjects[0];
+        if (target) loadWebsiteProject(target, { switchSection: false });
+      }
+      if (state.section === "WEBSITE") renderScreenBody();
     })
   );
 
@@ -945,6 +1011,26 @@ async function sendChatPrompt(text) {
   }
 }
 
+async function compressThumbnailBase64(dataUrl, maxDim = 560, quality = 0.72) {
+  try {
+    const img = await loadHtmlImage(dataUrl);
+    const scale = Math.min(maxDim / (img.width || maxDim), maxDim / (img.height || maxDim), 1);
+    const w = Math.max(1, Math.round((img.width || maxDim) * scale));
+    const h = Math.max(1, Math.round((img.height || maxDim) * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(img, 0, 0, w, h);
+    const jpegUrl = canvas.toDataURL("image/jpeg", quality);
+    const commaIdx = jpegUrl.indexOf(",");
+    const raw = commaIdx >= 0 ? jpegUrl.slice(commaIdx + 1) : jpegUrl;
+    return raw.slice(0, 340000);
+  } catch {
+    return null;
+  }
+}
+
 async function generateImageWeb(prompt) {
   const clean = prompt.trim();
   if (!clean || state.imageState.loading) return;
@@ -979,7 +1065,8 @@ async function generateImageWeb(prompt) {
       dataUrl,
     });
 
-    await addDoc(collection(state.db, "users", state.user.uid, "creations"), {
+    const thumbB64 = await compressThumbnailBase64(dataUrl);
+    const creationPayload = {
       userId: state.user.uid,
       kind: "image",
       title: clean.slice(0, 60),
@@ -989,7 +1076,9 @@ async function generateImageWeb(prompt) {
       content: `${state.imageState.style} • ${state.imageState.ratio}`,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (thumbB64) creationPayload.thumbnailBase64 = thumbB64;
+    await addDoc(collection(state.db, "users", state.user.uid, "creations"), creationPayload);
     showToast(t().savedToLibrary);
   } catch (e) {
     handleAiFailure(e, "Image generation failed");
@@ -1049,19 +1138,355 @@ function drawVideoFrameOnCanvas(ctx, imgs, w, h, progress) {
   ctx.fillRect(0, 0, w, h);
 }
 
-async function synthesizeVideoBlob(frameUrls, durationStr, ratio) {
-  if (!frameUrls.length || typeof MediaRecorder === "undefined") return null;
-  const canvas = document.createElement("canvas");
-  if (ratio === "9:16") {
-    canvas.width = 720;
-    canvas.height = 1280;
-  } else if (ratio === "1:1") {
-    canvas.width = 720;
-    canvas.height = 720;
-  } else {
-    canvas.width = 1280;
-    canvas.height = 720;
+function mp4U32(n) {
+  return [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+}
+function mp4U16(n) {
+  return [(n >>> 8) & 255, n & 255];
+}
+function mp4Str(s) {
+  return Array.from(s, (c) => c.charCodeAt(0) & 255);
+}
+function mp4Concat(parts) {
+  let total = 0;
+  for (const p of parts) total += p.length;
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const p of parts) {
+    out.set(p, off);
+    off += p.length;
   }
+  return out;
+}
+function mp4Box(type, ...chunks) {
+  const norm = chunks.map((c) => (c instanceof Uint8Array ? c : new Uint8Array(c)));
+  let size = 8;
+  for (const c of norm) size += c.length;
+  return mp4Concat([new Uint8Array(mp4U32(size)), new Uint8Array(mp4Str(type)), ...norm]);
+}
+function mp4FullBox(type, version, flags, ...chunks) {
+  return mp4Box(type, [version & 255, (flags >>> 16) & 255, (flags >>> 8) & 255, flags & 255], ...chunks);
+}
+
+function splitAnnexBNalus(buf) {
+  const nalus = [];
+  let i = 0;
+  const n = buf.length;
+  const findStart = (from) => {
+    for (let j = from; j <= n - 3; j++) {
+      if (buf[j] === 0 && buf[j + 1] === 0) {
+        if (buf[j + 2] === 1) return { idx: j, len: 3 };
+        if (j <= n - 4 && buf[j + 2] === 0 && buf[j + 3] === 1) return { idx: j, len: 4 };
+      }
+    }
+    return null;
+  };
+  let cur = findStart(0);
+  while (cur) {
+    const start = cur.idx + cur.len;
+    const next = findStart(start);
+    const end = next ? next.idx : n;
+    if (end > start) nalus.push(buf.subarray(start, end));
+    cur = next;
+    i = end;
+  }
+  if (nalus.length === 0 && i === 0) return [buf];
+  return nalus;
+}
+
+function buildAvcCFromSpsPps(sps, pps) {
+  return new Uint8Array([
+    1,
+    sps[1] || 0x42,
+    sps[2] || 0x00,
+    sps[3] || 0x1f,
+    0xff,
+    0xe1,
+    ...mp4U16(sps.length),
+    ...sps,
+    1,
+    ...mp4U16(pps.length),
+    ...pps,
+  ]);
+}
+
+function buildMp4FromH264Samples(rawSamples, initialAvcC, width, height, fps) {
+  if (!rawSamples.length) return null;
+  let avcCBytes = initialAvcC ? new Uint8Array(initialAvcC) : null;
+  let spsNalu = null;
+  let ppsNalu = null;
+
+  const samples = rawSamples.map((s) => {
+    const d = s.data;
+    const isAnnexB =
+      d.length >= 4 &&
+      d[0] === 0 &&
+      d[1] === 0 &&
+      (d[2] === 1 || (d[2] === 0 && d[3] === 1));
+    if (!isAnnexB) return s;
+
+    const nalus = splitAnnexBNalus(d);
+    const avccParts = [];
+    for (const nalu of nalus) {
+      const naluType = nalu[0] & 0x1f;
+      if (naluType === 7) {
+        if (!spsNalu) spsNalu = new Uint8Array(nalu);
+        continue;
+      }
+      if (naluType === 8) {
+        if (!ppsNalu) ppsNalu = new Uint8Array(nalu);
+        continue;
+      }
+      avccParts.push(new Uint8Array(mp4U32(nalu.length)), nalu);
+    }
+    return { data: avccParts.length ? mp4Concat(avccParts) : d, isKey: s.isKey };
+  });
+
+  if (!avcCBytes && spsNalu && ppsNalu) {
+    avcCBytes = buildAvcCFromSpsPps(spsNalu, ppsNalu);
+  }
+  if (!avcCBytes || avcCBytes.length < 7) return null;
+
+  const timescale = 90000;
+  const sampleDelta = Math.round(timescale / fps);
+  const totalDuration = samples.length * sampleDelta;
+  const keyIndices = [];
+  for (let i = 0; i < samples.length; i++) {
+    if (samples[i].isKey) keyIndices.push(i + 1);
+  }
+  if (keyIndices.length === 0) keyIndices.push(1);
+
+  const ftyp = mp4Box(
+    "ftyp",
+    mp4Str("isom"),
+    mp4U32(0x200),
+    mp4Str("isom"),
+    mp4Str("iso2"),
+    mp4Str("avc1"),
+    mp4Str("mp41")
+  );
+
+  const identityMatrix = [
+    ...mp4U32(0x00010000),
+    ...mp4U32(0),
+    ...mp4U32(0),
+    ...mp4U32(0),
+    ...mp4U32(0x00010000),
+    ...mp4U32(0),
+    ...mp4U32(0),
+    ...mp4U32(0),
+    ...mp4U32(0x40000000),
+  ];
+
+  const makeMoov = (chunkOffset) => {
+    const mvhd = mp4FullBox(
+      "mvhd",
+      0,
+      0,
+      mp4U32(0),
+      mp4U32(0),
+      mp4U32(timescale),
+      mp4U32(totalDuration),
+      mp4U32(0x00010000),
+      mp4U16(0x0100),
+      new Uint8Array(10),
+      identityMatrix,
+      new Uint8Array(24),
+      mp4U32(2)
+    );
+    const tkhd = mp4FullBox(
+      "tkhd",
+      0,
+      3,
+      mp4U32(0),
+      mp4U32(0),
+      mp4U32(1),
+      mp4U32(0),
+      mp4U32(totalDuration),
+      new Uint8Array(8),
+      mp4U16(0),
+      mp4U16(0),
+      mp4U16(0),
+      mp4U16(0),
+      identityMatrix,
+      mp4U32(width << 16),
+      mp4U32(height << 16)
+    );
+    const mdhd = mp4FullBox(
+      "mdhd",
+      0,
+      0,
+      mp4U32(0),
+      mp4U32(0),
+      mp4U32(timescale),
+      mp4U32(totalDuration),
+      mp4U16(0x55c4),
+      mp4U16(0)
+    );
+    const hdlr = mp4FullBox(
+      "hdlr",
+      0,
+      0,
+      mp4U32(0),
+      mp4Str("vide"),
+      new Uint8Array(12),
+      mp4Str("VideoHandler\0")
+    );
+    const vmhd = mp4FullBox("vmhd", 0, 1, new Uint8Array(8));
+    const dinf = mp4Box("dinf", mp4FullBox("dref", 0, 0, mp4U32(1), mp4FullBox("url ", 0, 1)));
+    const avc1 = mp4Box(
+      "avc1",
+      new Uint8Array(6),
+      mp4U16(1),
+      new Uint8Array(16),
+      mp4U16(width),
+      mp4U16(height),
+      mp4U32(0x00480000),
+      mp4U32(0x00480000),
+      mp4U32(0),
+      mp4U16(1),
+      new Uint8Array(32),
+      mp4U16(0x0018),
+      mp4U16(0xffff),
+      mp4Box("avcC", avcCBytes)
+    );
+    const stsd = mp4FullBox("stsd", 0, 0, mp4U32(1), avc1);
+    const stts = mp4FullBox("stts", 0, 0, mp4U32(1), mp4U32(samples.length), mp4U32(sampleDelta));
+    const stss = mp4FullBox(
+      "stss",
+      0,
+      0,
+      mp4U32(keyIndices.length),
+      ...keyIndices.map((k) => new Uint8Array(mp4U32(k)))
+    );
+    const stsc = mp4FullBox("stsc", 0, 0, mp4U32(1), mp4U32(1), mp4U32(samples.length), mp4U32(1));
+    const stsz = mp4FullBox(
+      "stsz",
+      0,
+      0,
+      mp4U32(0),
+      mp4U32(samples.length),
+      ...samples.map((s) => new Uint8Array(mp4U32(s.data.length)))
+    );
+    const stco = mp4FullBox("stco", 0, 0, mp4U32(1), mp4U32(chunkOffset));
+    const stbl = mp4Box("stbl", stsd, stts, stss, stsc, stsz, stco);
+    const minf = mp4Box("minf", vmhd, dinf, stbl);
+    const mdia = mp4Box("mdia", mdhd, hdlr, minf);
+    const trak = mp4Box("trak", tkhd, mdia);
+    return mp4Box("moov", mvhd, trak);
+  };
+
+  const dummyMoov = makeMoov(0);
+  const mdatOffset = ftyp.length + dummyMoov.length + 8;
+  const moov = makeMoov(mdatOffset);
+  const mdatPayload = mp4Concat(samples.map((s) => s.data));
+  const mdat = mp4Box("mdat", mdatPayload);
+  const fullBytes = mp4Concat([ftyp, moov, mdat]);
+  return new Blob([fullBytes], { type: "video/mp4" });
+}
+
+async function synthesizeMp4WithWebCodecs(imgs, width, height, totalSec) {
+  if (typeof VideoEncoder === "undefined" || typeof VideoFrame === "undefined") return null;
+  const fps = 15;
+  const codecCandidates = ["avc1.42001f", "avc1.42E01E", "avc1.4d001f"];
+  let chosenCfg = null;
+  for (const codec of codecCandidates) {
+    const cfg = {
+      codec,
+      width,
+      height,
+      bitrate: 2_400_000,
+      framerate: fps,
+      avc: { format: "avc" },
+    };
+    try {
+      const sup = await VideoEncoder.isConfigSupported(cfg);
+      if (sup?.supported) {
+        chosenCfg = sup.config || cfg;
+        break;
+      }
+    } catch {}
+    try {
+      const plainCfg = { codec, width, height, bitrate: 2_400_000, framerate: fps };
+      const sup2 = await VideoEncoder.isConfigSupported(plainCfg);
+      if (sup2?.supported) {
+        chosenCfg = sup2.config || plainCfg;
+        break;
+      }
+    } catch {}
+  }
+  if (!chosenCfg) return null;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+
+  const samples = [];
+  let avcCBytes = null;
+  let encodeError = null;
+  const encoder = new VideoEncoder({
+    output: (chunk, meta) => {
+      if (meta?.decoderConfig?.description && !avcCBytes) {
+        const desc = meta.decoderConfig.description;
+        avcCBytes = desc instanceof Uint8Array ? new Uint8Array(desc) : new Uint8Array(desc);
+      }
+      const bytes = new Uint8Array(chunk.byteLength);
+      chunk.copyTo(bytes);
+      samples.push({ data: bytes, isKey: chunk.type === "key" });
+    },
+    error: (err) => {
+      encodeError = err;
+    },
+  });
+
+  try {
+    encoder.configure(chosenCfg);
+    const totalFrames = Math.max(30, totalSec * fps);
+    const frameDurUs = Math.round(1_000_000 / fps);
+    for (let i = 0; i < totalFrames; i++) {
+      if (encodeError) throw encodeError;
+      drawVideoFrameOnCanvas(ctx, imgs, width, height, i / totalFrames);
+      const vf = new VideoFrame(canvas, { timestamp: i * frameDurUs, duration: frameDurUs });
+      encoder.encode(vf, { keyFrame: i % (fps * 2) === 0 });
+      vf.close();
+      if (encoder.encodeQueueSize > 8 || i % 10 === 9) {
+        await new Promise((r) => setTimeout(r, 8));
+      }
+    }
+    await encoder.flush();
+    encoder.close();
+    if (encodeError || !samples.length) return null;
+    const blob = buildMp4FromH264Samples(samples, avcCBytes, width, height, fps);
+    if (!blob || blob.size < 1024) return null;
+    return {
+      blob,
+      url: URL.createObjectURL(blob),
+      ext: "mp4",
+      mime: "video/mp4",
+    };
+  } catch {
+    try {
+      encoder.close();
+    } catch {}
+    return null;
+  }
+}
+
+async function synthesizeVideoBlob(frameUrls, durationStr, ratio) {
+  if (!frameUrls.length) return null;
+  const width = ratio === "9:16" ? 720 : ratio === "1:1" ? 720 : 1280;
+  const height = ratio === "9:16" ? 1280 : ratio === "1:1" ? 720 : 720;
+  const totalSec = Math.min(Math.max(parseInt(durationStr, 10) || 10, 4), 15);
+  const imgs = await Promise.all(frameUrls.map(loadHtmlImage));
+
+  const mp4Res = await synthesizeMp4WithWebCodecs(imgs, width, height, totalSec);
+  if (mp4Res) return mp4Res;
+
+  if (typeof MediaRecorder === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
   const stream = canvas.captureStream?.(24);
   if (!stream) return null;
 
@@ -1081,10 +1506,8 @@ async function synthesizeVideoBlob(frameUrls, durationStr, ratio) {
   });
   if (!mimeType) return null;
 
-  const imgs = await Promise.all(frameUrls.map(loadHtmlImage));
   const ctx = canvas.getContext("2d");
-  const totalSec = parseInt(durationStr, 10) || 10;
-  const totalMs = Math.min(totalSec, 15) * 1000;
+  const totalMs = totalSec * 1000;
 
   return new Promise((resolve) => {
     try {
@@ -1101,14 +1524,17 @@ async function synthesizeVideoBlob(frameUrls, durationStr, ratio) {
           resolve(null);
           return;
         }
-        const blob = new Blob(chunks, { type: mimeType.split(";")[0] });
+        const cleanMime = mimeType.split(";")[0];
+        const blob = new Blob(chunks, { type: cleanMime });
         if (blob.size < 1024) {
           resolve(null);
           return;
         }
         resolve({
+          blob,
           url: URL.createObjectURL(blob),
           ext: mimeType.includes("mp4") ? "mp4" : "webm",
+          mime: cleanMime,
         });
       };
       rec.onerror = () => resolve(null);
@@ -1139,6 +1565,44 @@ async function synthesizeVideoBlob(frameUrls, durationStr, ratio) {
   });
 }
 
+async function saveVideoItemToDevice(item, forceShareSheet = false) {
+  const filename = `rayanexo-video-${item.id}.${item.videoExt || "mp4"}`;
+  const isAppleTouch =
+    /iPad|iPhone|iPod/i.test(navigator.userAgent || "") ||
+    (navigator.maxTouchPoints > 1 && /Mac/i.test(navigator.platform || ""));
+
+  if ((forceShareSheet || isAppleTouch) && item.videoBlob && navigator.share && navigator.canShare) {
+    try {
+      const file = new File([item.videoBlob], filename, { type: item.videoMime || "video/mp4" });
+      if (navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: item.plan?.title || "Rayanexo Video" });
+        return;
+      }
+    } catch (err) {
+      if (err?.name === "AbortError") return;
+    }
+  }
+
+  if (item.videoBlobUrl) {
+    const a = document.createElement("a");
+    a.href = item.videoBlobUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    return;
+  }
+
+  if (item.keyframeUrl) {
+    const a = document.createElement("a");
+    a.href = item.keyframeUrl;
+    a.download = `rayanexo-frame-${item.id}.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+}
+
 async function generateVideoWeb(prompt) {
   const clean = prompt.trim();
   if (!clean || state.videoState.loading) return;
@@ -1157,10 +1621,10 @@ async function generateVideoWeb(prompt) {
     const runPlan = async (modelName) => {
       const model = state.aiMod.getGenerativeModel(state.ai, {
         model: modelName,
-        generationConfig: { responseMimeType: "application/json", maxOutputTokens: 4096 },
+        generationConfig: { responseMimeType: "application/json", maxOutputTokens: 2048 },
       });
       const res = await model.generateContent(
-        `Create a JSON storyboard for a ${state.videoState.duration} ${state.videoState.ratio} ${state.videoState.style} 720p HD video about: ${clean}. Return 3 distinct sequential visual scenes. JSON shape: {"title":"...","veoPrompt":"...","visualMood":"...","scenes":[{"timeRange":"0s-3s","visualDescription":"...","cameraMovement":"...","audioCue":"..."}]}`
+        `Create a JSON visual sequence plan for a ${state.videoState.duration} ${state.videoState.ratio} ${state.videoState.style} scene about: ${clean}. Return 3 concise sequential still-frame descriptions (in English, vivid photography/cinema imagery, avoid words like "video" or "MP4"). JSON shape: {"title":"...","veoPrompt":"...","visualMood":"...","scenes":[{"timeRange":"0s-3s","visualDescription":"...","cameraMovement":"...","audioCue":"..."}]}`
       );
       return JSON.parse(res.response.text());
     };
@@ -1170,7 +1634,16 @@ async function generateVideoWeb(prompt) {
       plan = await runPlan("gemini-4-hydrogen");
     } catch (primaryErr) {
       if (isNonTransientAiError(primaryErr)) throw primaryErr;
-      plan = await runPlan("gemini-3.5-flash-lite");
+      try {
+        plan = await runPlan("gemini-3.5-flash-lite");
+      } catch {
+        plan = {
+          title: clean.slice(0, 60),
+          veoPrompt: clean,
+          visualMood: state.videoState.style,
+          scenes: [],
+        };
+      }
     }
 
     state.videoState.stageText = t().videoStageFrames;
@@ -1178,27 +1651,53 @@ async function generateVideoWeb(prompt) {
 
     const scenes = Array.isArray(plan.scenes) ? plan.scenes.slice(0, 3) : [];
     const scenePrompts = scenes.length
-      ? scenes.map((sc, idx) => `${plan.veoPrompt || clean}. Shot ${idx + 1}: ${sc.visualDescription}. ${sc.cameraMovement}. ${state.videoState.style} style, aspect ratio ${state.videoState.ratio}, 720p cinema frame`)
+      ? scenes.map(
+          (sc, idx) =>
+            `${sc.visualDescription || plan.veoPrompt || clean}, ${sc.cameraMovement || "wide cinema angle"}, ${state.videoState.style} style, aspect ratio ${state.videoState.ratio}, crisp 720p photograph, shot ${idx + 1}`
+        )
       : [
-          `${plan.veoPrompt || clean}, opening establishing shot, ${state.videoState.style} style, aspect ratio ${state.videoState.ratio}`,
-          `${plan.veoPrompt || clean}, dynamic mid shot, ${state.videoState.style} style, aspect ratio ${state.videoState.ratio}`,
+          `${clean}, opening wide establishing shot, ${state.videoState.style} style, aspect ratio ${state.videoState.ratio}, high detail`,
+          `${clean}, dramatic close-up lighting shot, ${state.videoState.style} style, aspect ratio ${state.videoState.ratio}, high detail`,
+          `${clean}, golden hour atmospheric finale shot, ${state.videoState.style} style, aspect ratio ${state.videoState.ratio}, high detail`,
         ];
 
-    const imgModel = state.aiMod.getGenerativeModel(state.ai, {
-      model: "gemini-nano-banana-2.1",
-      generationConfig: { responseModalities: ["IMAGE"] },
-    });
+    const imgModels = ["gemini-nano-banana-2.1", "gemini-3.1-flash-lite-image"];
+    const generateSingleFrame = async (shotPrompt) => {
+      let lastErr = null;
+      for (const mName of imgModels) {
+        try {
+          const imgModel = state.aiMod.getGenerativeModel(state.ai, {
+            model: mName,
+            generationConfig: { responseModalities: ["IMAGE"] },
+          });
+          const kRes = await imgModel.generateContent(shotPrompt);
+          const kPart = (kRes?.response?.candidates?.[0]?.content?.parts || []).find((pt) => pt.inlineData?.data);
+          if (kPart) {
+            return `data:${kPart.inlineData.mimeType || "image/png"};base64,${kPart.inlineData.data}`;
+          }
+        } catch (err) {
+          lastErr = err;
+          if (isNonTransientAiError(err)) throw err;
+        }
+      }
+      if (lastErr) throw lastErr;
+      return null;
+    };
 
-    const frameResults = await Promise.allSettled(
-      scenePrompts.map(async (p) => {
-        const kRes = await imgModel.generateContent(p);
-        const kPart = (kRes?.response?.candidates?.[0]?.content?.parts || []).find((pt) => pt.inlineData?.data);
-        return kPart ? `data:${kPart.inlineData.mimeType || "image/png"};base64,${kPart.inlineData.data}` : null;
-      })
-    );
-    const frameUrls = frameResults
-      .map((r) => (r.status === "fulfilled" ? r.value : null))
-      .filter(Boolean);
+    const frameUrls = [];
+    let lastFrameErr = null;
+    for (const sp of scenePrompts) {
+      try {
+        const url = await generateSingleFrame(sp);
+        if (url) frameUrls.push(url);
+      } catch (err) {
+        lastFrameErr = err;
+        if (isNonTransientAiError(err)) throw err;
+      }
+    }
+    if (frameUrls.length === 0) {
+      throw lastFrameErr || new Error("Could not generate video frames. Please try again.");
+    }
 
     state.videoState.stageText = t().videoStageRender;
     renderScreenBody();
@@ -1217,22 +1716,27 @@ async function generateVideoWeb(prompt) {
       plan,
       frameUrls,
       keyframeUrl: frameUrls[0] || null,
+      videoBlob: synthesized?.blob || null,
       videoBlobUrl: synthesized?.url || null,
       videoExt: synthesized?.ext || "mp4",
+      videoMime: synthesized?.mime || "video/mp4",
     });
 
-    await addDoc(collection(state.db, "users", state.user.uid, "creations"), {
+    const thumbB64 = await compressThumbnailBase64(frameUrls[0]);
+    const creationPayload = {
       userId: state.user.uid,
       kind: "video",
-      title: plan.title || clean.slice(0, 60),
+      title: (plan.title || clean).slice(0, 80),
       prompt: clean,
       duration: state.videoState.duration,
       aspectRatio: state.videoState.ratio,
       style: state.videoState.style,
-      content: plan.veoPrompt || clean,
+      content: `${state.videoState.duration} • ${state.videoState.ratio} • ${state.videoState.style}`,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (thumbB64) creationPayload.thumbnailBase64 = thumbB64;
+    await addDoc(collection(state.db, "users", state.user.uid, "creations"), creationPayload);
     showToast(t().savedToLibrary);
   } catch (e) {
     handleAiFailure(e, "Video generation failed");
@@ -1274,10 +1778,155 @@ function advanceStepsByLength(steps, charCount) {
 }
 
 function cleanGeneratedHtml(raw) {
-  return String(raw || "")
-    .replace(/^```html?\s*/i, "")
-    .replace(/```$/i, "")
+  let s = String(raw || "");
+  s = s.replace(/```html?/gi, "").replace(/```/g, "").trim();
+  const docStart = s.search(/<!doctype\s+html|<html\b|<head\b|<body\b/i);
+  if (docStart > 0) {
+    s = s.slice(docStart);
+  }
+  const htmlEnd = s.toLowerCase().lastIndexOf("</html>");
+  if (htmlEnd !== -1) {
+    s = s.slice(0, htmlEnd + 7);
+  }
+  // Auto-close truncated <style> or <script> tags so rendering never swallows the body
+  const openStyles = (s.match(/<style\b/gi) || []).length;
+  const closeStyles = (s.match(/<\/style>/gi) || []).length;
+  if (openStyles > closeStyles) s += "\n</style>";
+  const openScripts = (s.match(/<script\b/gi) || []).length;
+  const closeScripts = (s.match(/<\/script>/gi) || []).length;
+  if (openScripts > closeScripts) s += "\n</script>";
+  if (!/<body\b/i.test(s) && /<\/head>/i.test(s)) {
+    s = s.replace(/<\/head>/i, "</head><body>");
+  }
+  if (/<body\b/i.test(s) && !/<\/body>/i.test(s)) s += "\n</body>";
+  if (/<html\b/i.test(s) && !/<\/html>/i.test(s)) s += "\n</html>";
+  return s.trim();
+}
+
+function hasRenderableHtmlBody(html) {
+  const txt = String(html || "");
+  if (!txt || txt.length < 60) return false;
+  if (!/<[a-z][\s\S]*>/i.test(txt)) return false;
+  const bodyMatch = txt.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+  const inner = (bodyMatch ? bodyMatch[1] : txt)
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/<style[\s\S]*?<\/style>/gi, "")
+    .replace(/<[^>]+>/g, " ")
     .trim();
+  const tagCount = (bodyMatch ? bodyMatch[1] : txt).match(/<(div|section|header|main|h1|h2|p|nav|button|a|ul|li|canvas|svg|form)/gi)?.length || 0;
+  return inner.length > 0 || tagCount >= 2;
+}
+
+function serializeStudioMessages(messages) {
+  const compact = (messages || []).slice(-36).map((m) => ({
+    role: m.role === "model" ? "model" : "user",
+    content: m.content ? String(m.content).slice(0, 2000) : "",
+    usesDatabase: Boolean(m.usesDatabase || m.useDb),
+    isEdit: Boolean(m.isEdit),
+    siteTitle: m.siteTitle ? String(m.siteTitle).slice(0, 100) : "",
+    rawPrompt: m.rawPrompt ? String(m.rawPrompt).slice(0, 1200) : "",
+    hasSite: Boolean(m.hasSite),
+    ts: Number(m.ts || Date.now()),
+  }));
+  let json = JSON.stringify(compact);
+  while (json.length > 98000 && compact.length > 2) {
+    compact.shift();
+    json = JSON.stringify(compact);
+  }
+  return json.slice(0, 100000);
+}
+
+async function persistActiveWebsiteProject() {
+  if (!state.user || !state.db || !state.webState.html) return null;
+  const ws = state.webState;
+  const title = (ws.title || "Rayanexo Site").trim().slice(0, 140) || "Rayanexo Site";
+  const lastUserMsg = [...ws.messages].reverse().find((m) => m.role === "user");
+  const promptText = (lastUserMsg?.content || title).trim().slice(0, 4000);
+  const htmlSafe = String(ws.html).slice(0, 350000);
+  const messagesJson = serializeStudioMessages(ws.messages);
+  const usesDatabase = Boolean(ws.useDb);
+
+  const payload = {
+    userId: state.user.uid,
+    title,
+    prompt: promptText,
+    html: htmlSafe,
+    messagesJson,
+    usesDatabase,
+    updatedAt: serverTimestamp(),
+  };
+  if (ws.publishedSiteId) payload.publishedSiteId = String(ws.publishedSiteId).slice(0, 128);
+  if (ws.publishedUrl) payload.publishedUrl = String(ws.publishedUrl).slice(0, 400);
+
+  if (ws.projectId) {
+    const ref = doc(state.db, "users", state.user.uid, "websiteProjects", ws.projectId);
+    try {
+      const updatePayload = {
+        title,
+        prompt: promptText,
+        html: htmlSafe,
+        messagesJson,
+        usesDatabase,
+        updatedAt: serverTimestamp(),
+      };
+      if (ws.publishedSiteId) updatePayload.publishedSiteId = String(ws.publishedSiteId).slice(0, 128);
+      if (ws.publishedUrl) updatePayload.publishedUrl = String(ws.publishedUrl).slice(0, 400);
+      await updateDoc(ref, updatePayload);
+      localStorage.setItem(`last_web_project_${state.user.uid}`, ws.projectId);
+      return ws.projectId;
+    } catch {
+      await setDoc(ref, { ...payload, createdAt: serverTimestamp() });
+      localStorage.setItem(`last_web_project_${state.user.uid}`, ws.projectId);
+      return ws.projectId;
+    }
+  } else {
+    const ref = doc(collection(state.db, "users", state.user.uid, "websiteProjects"));
+    await setDoc(ref, { ...payload, createdAt: serverTimestamp() });
+    ws.projectId = ref.id;
+    localStorage.setItem(`last_web_project_${state.user.uid}`, ref.id);
+    return ref.id;
+  }
+}
+
+function loadWebsiteProject(project, opts = { switchSection: true }) {
+  if (!project) return;
+  let parsedMsgs = [];
+  try {
+    const arr = JSON.parse(project.messagesJson || "[]");
+    if (Array.isArray(arr)) parsedMsgs = arr;
+  } catch {}
+  if (parsedMsgs.length === 0) {
+    parsedMsgs = [
+      { role: "user", content: project.prompt || project.title || "Website", usesDatabase: Boolean(project.usesDatabase), ts: Date.now() },
+      { role: "model", isEdit: false, siteTitle: project.title || "Website", rawPrompt: "", hasSite: true, useDb: Boolean(project.usesDatabase), ts: Date.now() },
+    ];
+  }
+  const pubId = project.publishedSiteId || null;
+  const pubUrl = project.publishedUrl || (pubId ? buildPublicSiteUrl(pubId) : "");
+  state.webState = {
+    projectId: project.id,
+    html: project.html || "",
+    title: project.title || "Website",
+    mode: "preview",
+    viewport: "mobile",
+    loading: false,
+    useDb: Boolean(project.usesDatabase),
+    messages: parsedMsgs,
+    steps: [],
+    fullscreenOpen: false,
+    zoom: 1,
+    publishedSiteId: pubId,
+    publishedUrl: pubUrl,
+    publishing: false,
+    userStartedNew: false,
+  };
+  if (state.user) {
+    localStorage.setItem(`last_web_project_${state.user.uid}`, project.id);
+  }
+  if (opts.switchSection) {
+    state.section = "WEBSITE";
+    renderAll();
+  }
 }
 
 async function generateWebsite(prompt, isEdit) {
@@ -1289,6 +1938,7 @@ async function generateWebsite(prompt, isEdit) {
   }
 
   const useDb = Boolean(state.webState.useDb);
+  state.webState.userStartedNew = false;
   state.webState.loading = true;
   state.webState.messages.push({ role: "user", content: clean, usesDatabase: useDb, ts: Date.now() });
   state.webState.steps = createBuildSteps(useDb);
@@ -1309,11 +1959,12 @@ async function generateWebsite(prompt, isEdit) {
     const fullPrompt =
       isEdit && state.webState.html
         ? `Previous studio conversation:\n${historyContext}\n\nModify the existing HTML5 website according to this new request: ${clean}\n\nCurrent HTML:\n${state.webState.html}`
-        : `Create a polished, responsive single-file HTML5 website/web-app for: ${clean}`;
+        : `Create a polished, responsive single-file HTML5 website/web-app with complete visible HTML UI (sections, cards, buttons, typography) and all CSS/JS inline for: ${clean}`;
 
     const sysInstruction =
       "You are Rayanexo Website Studio. Output ONLY a valid, complete, self-contained single-file HTML5 document (<!DOCTYPE html>...</html>) without any markdown fences or explanation.\n" +
-      "- Design must look modern, world-class, mobile-first, and responsive across phone & desktop viewports.\n" +
+      "- CRITICAL: Write ALL CSS inside <style>...</style> and ALL JavaScript inside <script>...</script>. NEVER use external script/framework CDNs (no cdn.tailwindcss.com, no unpkg, no React/Babel CDN) and NEVER leave an empty root container or opacity:0 body — all UI sections and text must render visibly in pure HTML+CSS immediately.\n" +
+      "- Design must look modern, world-class, mobile-first, and responsive across phone & desktop viewports with high text-to-background contrast.\n" +
       "- Ensure zero horizontal overflow (`html, body { max-width: 100%; overflow-x: hidden; box-sizing: border-box; }`).\n" +
       "- Support RTL cleanly if prompt is Kurdish or Arabic." +
       dbInstruction;
@@ -1322,28 +1973,30 @@ async function generateWebsite(prompt, isEdit) {
       const model = state.aiMod.getGenerativeModel(state.ai, {
         model: modelName,
         systemInstruction: sysInstruction,
-        generationConfig: { maxOutputTokens: 8192 },
+        generationConfig: { maxOutputTokens: 16384 },
       });
       const res = await model.generateContentStream(fullPrompt);
-      let html = "";
+      let raw = "";
       for await (const ch of res.stream) {
-        html += ch.text();
-        state.webState.html = cleanGeneratedHtml(html);
+        raw += ch.text();
+        state.webState.html = cleanGeneratedHtml(raw);
         advanceStepsByLength(state.webState.steps, state.webState.html.length);
         renderScreenBody();
       }
-      if (!state.webState.html) throw new Error("Empty website stream");
+      const cleaned = cleanGeneratedHtml(raw);
+      if (!hasRenderableHtmlBody(cleaned)) throw new Error("Empty or incomplete website HTML");
+      state.webState.html = cleaned;
     };
 
     const unarySite = async (modelName) => {
       const model = state.aiMod.getGenerativeModel(state.ai, {
         model: modelName,
         systemInstruction: sysInstruction,
-        generationConfig: { maxOutputTokens: 8192 },
+        generationConfig: { maxOutputTokens: 16384 },
       });
       const res = await model.generateContent(fullPrompt);
       const html = cleanGeneratedHtml(res?.response?.text?.() || "");
-      if (!html) throw new Error("Empty website response");
+      if (!hasRenderableHtmlBody(html)) throw new Error("Empty or incomplete website HTML");
       state.webState.html = html;
     };
 
@@ -1378,6 +2031,8 @@ async function generateWebsite(prompt, isEdit) {
       useDb,
       ts: Date.now(),
     });
+    state.webState.mode = "preview";
+    await persistActiveWebsiteProject().catch((err) => console.warn("Auto-save website skipped:", err));
   } catch (e) {
     state.webState.steps = [];
     handleAiFailure(e, "Website build failed");
@@ -1922,29 +2577,13 @@ function renderVideosSection(body) {
                             : ""
                       }
                       <div class="row-gap" style="flex-wrap:wrap">
+                        <button class="primary-btn" style="width:auto;min-height:42px;padding:8px 18px" data-save-vid="${item.id}">${ICONS.download}<span>${escapeHtml(s.downloadVideoLabel)}</span></button>
                         ${
-                          item.videoBlobUrl
-                            ? `<a class="primary-btn" style="width:auto;min-height:40px;padding:8px 16px" href="${item.videoBlobUrl}" download="rayanexo-video-${item.id}.${item.videoExt || "mp4"}">${ICONS.download}<span>${escapeHtml(s.downloadVideoLabel)}</span></a>`
-                            : item.keyframeUrl
-                              ? `<a class="primary-btn" style="width:auto;min-height:40px;padding:8px 16px" href="${item.keyframeUrl}" download="rayanexo-frame-${item.id}.png">${ICONS.download}<span>${escapeHtml(s.downloadPng)}</span></a>`
-                              : ""
+                          navigator.share
+                            ? `<button class="tinted-btn" data-share-vid="${item.id}">${ICONS.external}<span>${escapeHtml(s.shareVideoLabel)}</span></button>`
+                            : ""
                         }
-                        <button class="tinted-btn" data-copy-veo="${item.id}">${ICONS.copy}<span>${escapeHtml(s.copyPromptLabel)}</span></button>
                       </div>
-                      <div style="background:var(--surface-variant);padding:12px;border-radius:14px;font-size:0.86rem">
-                        <strong style="display:block;margin-bottom:4px;font-size:0.82rem;color:var(--primary)">${escapeHtml(s.aiProductionPromptLabel)}</strong>
-                        ${escapeHtml(item.plan.veoPrompt || "")}
-                      </div>
-                      ${(item.plan.scenes || [])
-                        .map(
-                          (sc, idx) => `
-                          <div style="background:var(--surface-variant);padding:10px 12px;border-radius:12px;font-size:0.86rem">
-                            <strong style="color:var(--primary)">${escapeHtml(s.sceneLabel)} ${idx + 1} (${escapeHtml(sc.timeRange)})</strong>
-                            <div>${escapeHtml(sc.visualDescription)}</div>
-                            <div style="color:var(--text-muted);font-size:0.8rem">${escapeHtml(sc.cameraMovement)} • ${escapeHtml(sc.audioCue)}</div>
-                          </div>`
-                        )
-                        .join("")}
                     </div>`;
                   })
                   .join("")
@@ -2021,13 +2660,16 @@ function renderVideosSection(body) {
       renderScreenBody();
     };
   });
-  body.querySelectorAll("[data-copy-veo]").forEach((b) => {
+  body.querySelectorAll("[data-save-vid]").forEach((b) => {
     b.onclick = () => {
-      const found = state.videoState.items.find((x) => x.id === b.getAttribute("data-copy-veo"));
-      if (found) {
-        navigator.clipboard?.writeText(found.plan.veoPrompt || "");
-        showToast(s.copied);
-      }
+      const found = state.videoState.items.find((x) => x.id === b.getAttribute("data-save-vid"));
+      if (found) saveVideoItemToDevice(found, false);
+    };
+  });
+  body.querySelectorAll("[data-share-vid]").forEach((b) => {
+    b.onclick = () => {
+      const found = state.videoState.items.find((x) => x.id === b.getAttribute("data-share-vid"));
+      if (found) saveVideoItemToDevice(found, true);
     };
   });
   const inp = document.getElementById("vidPromptInput");
@@ -2062,6 +2704,76 @@ function closeFullscreenPreviewOverlay() {
   }
 }
 
+function openSavedWebsitesModal() {
+  const s = t();
+  const modal = document.getElementById("checkoutModal");
+  modal.classList.remove("hidden");
+
+  function draw() {
+    const list = state.websiteProjects || [];
+    modal.innerHTML = `
+      <div class="modal-sheet">
+        <div class="row-between">
+          <h3>${escapeHtml(s.savedSitesTitle)} (${list.length})</h3>
+          <button class="circle-surface-btn" id="savedSitesCloseBtn" aria-label="Close">${ICONS.close}</button>
+        </div>
+        ${
+          list.length === 0
+            ? `<div class="apple-card"><p style="color:var(--text-muted)">${escapeHtml(s.noSavedSites)}</p></div>`
+            : list
+                .map((p) => {
+                  const isCurrent = state.webState.projectId === p.id;
+                  let msgCount = 0;
+                  try {
+                    const arr = JSON.parse(p.messagesJson || "[]");
+                    if (Array.isArray(arr)) msgCount = arr.length;
+                  } catch {}
+                  return `
+                  <div class="apple-card ${isCurrent ? "highlight" : ""}" style="gap:8px">
+                    <div class="row-between">
+                      <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(p.title || "Website")}</strong>
+                      <div class="row-gap">
+                        ${isCurrent ? `<span class="upgrade-pill">${escapeHtml(s.currentPlanBadge)}</span>` : ""}
+                        <button class="icon-btn" data-del-webproj="${p.id}" style="color:var(--error);width:32px;height:32px" title="${escapeHtml(s.deleteChat)}">${ICONS.trash}</button>
+                      </div>
+                    </div>
+                    <p style="color:var(--text-muted);font-size:0.86rem">${escapeHtml((p.prompt || "").slice(0, 120))}</p>
+                    <div class="row-between">
+                      <span style="font-size:0.78rem;color:var(--text-muted)">${msgCount} msgs${p.usesDatabase ? " • Firebase DB" : ""}${p.publishedUrl ? " • Live" : ""}</span>
+                      <button class="tinted-btn" data-load-webproj="${p.id}">${ICONS.expand}<span>${escapeHtml(s.previewMode)}</span></button>
+                    </div>
+                  </div>`;
+                })
+                .join("")
+        }
+      </div>
+    `;
+
+    document.getElementById("savedSitesCloseBtn").onclick = () => modal.classList.add("hidden");
+    modal.querySelectorAll("[data-load-webproj]").forEach((btn) => {
+      btn.onclick = () => {
+        const pid = btn.getAttribute("data-load-webproj");
+        const found = state.websiteProjects.find((x) => x.id === pid);
+        modal.classList.add("hidden");
+        if (found) loadWebsiteProject(found, { switchSection: true });
+      };
+    });
+    modal.querySelectorAll("[data-del-webproj]").forEach((btn) => {
+      btn.onclick = async () => {
+        const pid = btn.getAttribute("data-del-webproj");
+        if (!state.user || !pid) return;
+        await deleteDoc(doc(state.db, "users", state.user.uid, "websiteProjects", pid));
+        if (state.webState.projectId === pid) {
+          state.webState.projectId = null;
+          localStorage.removeItem(`last_web_project_${state.user.uid}`);
+        }
+        draw();
+      };
+    });
+  }
+  draw();
+}
+
 function renderFullscreenPreviewOverlay() {
   const s = t();
   const el = document.getElementById("webPreviewOverlay");
@@ -2089,7 +2801,7 @@ function renderFullscreenPreviewOverlay() {
       <button class="circle-surface-btn" id="pvCloseBtn" aria-label="Close Preview" style="background:var(--surface-variant)">${ICONS.close}</button>
     </div>
     <div class="preview-zoom-stage">
-      <div class="preview-zoom-frame-wrap" style="max-width:${isMobileVp ? "430px" : "100%"};transform:scale(${zoom})">
+      <div class="preview-zoom-frame-wrap" style="max-width:${isMobileVp ? "430px" : "100%"}">
         <iframe id="pvFullIframe" class="preview-full-iframe" sandbox="allow-scripts allow-forms allow-modals allow-popups"></iframe>
       </div>
     </div>
@@ -2099,18 +2811,26 @@ function renderFullscreenPreviewOverlay() {
   if (iframe) {
     iframe.srcdoc = injectRayanexoDbRuntime(
       state.webState.html,
-      state.webState.publishedSiteId || "__draft__"
+      state.webState.publishedSiteId || "__draft__",
+      zoom
     );
   }
 
+  const updateZoomOnly = (nextZoom) => {
+    state.webState.zoom = nextZoom;
+    const lbl = document.getElementById("pvZoomLabel");
+    if (lbl) lbl.textContent = `${Math.round(nextZoom * 100)}%`;
+    try {
+      document.getElementById("pvFullIframe")?.contentWindow?.postMessage({ __rxZoom: nextZoom }, "*");
+    } catch {}
+  };
+
   document.getElementById("pvCloseBtn").onclick = closeFullscreenPreviewOverlay;
   document.getElementById("pvZoomIn").onclick = () => {
-    state.webState.zoom = Math.min(1.6, Number((zoom + 0.15).toFixed(2)));
-    renderFullscreenPreviewOverlay();
+    updateZoomOnly(Math.min(1.6, Number(((state.webState.zoom || 1) + 0.15).toFixed(2))));
   };
   document.getElementById("pvZoomOut").onclick = () => {
-    state.webState.zoom = Math.max(0.5, Number((zoom - 0.15).toFixed(2)));
-    renderFullscreenPreviewOverlay();
+    updateZoomOnly(Math.max(0.5, Number(((state.webState.zoom || 1) - 0.15).toFixed(2))));
   };
   document.getElementById("pvVpToggle").onclick = () => {
     state.webState.viewport = isMobileVp ? "desktop" : "mobile";
@@ -2175,6 +2895,7 @@ async function publishWebsiteWeb() {
 
     state.webState.publishedSiteId = siteId;
     state.webState.publishedUrl = buildPublicSiteUrl(siteId);
+    await persistActiveWebsiteProject().catch(() => {});
     showToast(s.publishedLinkReady);
   } catch (err) {
     showToast(err?.message || "Publish failed");
@@ -2196,6 +2917,11 @@ function renderWebsiteSection(body) {
         <div class="row-between" style="flex-wrap:wrap;gap:8px">
           <div class="row-gap" style="flex-wrap:wrap">
             <button class="pill-chip ${ws.useDb ? "selected" : ""}" id="webDbToggleBtn">${ICONS.database}<span>${escapeHtml(s.useDatabaseLabel)}</span></button>
+            ${
+              state.websiteProjects.length > 0
+                ? `<button class="pill-chip" id="webSavedListBtn">${ICONS.library}<span>${escapeHtml(s.savedSitesBtn)} (${state.websiteProjects.length})</span></button>`
+                : ""
+            }
             ${
               ws.messages.length || hasHtml
                 ? `<button class="pill-chip" id="webNewSiteBtn">${ICONS.plus}<span>${escapeHtml(s.newSiteBtn)}</span></button>`
@@ -2228,18 +2954,20 @@ function renderWebsiteSection(body) {
             if (m.role === "user") {
               return `<div class="bubble-user-row"><div class="bubble-user">${escapeHtml(m.content)}</div></div>`;
             }
-            const headline = m.rawPrompt != null
+            const headline = m.rawPrompt != null && m.rawPrompt !== ""
               ? (m.isEdit
-                  ? `${s.siteChangesNote}: ${m.rawPrompt}${m.useDb ? " • Firebase DB" : ""}`
-                  : `${m.siteTitle || "Website"} — ${s.stepReady}${m.useDb ? " • Firebase DB" : ""}`)
-              : (m.content || s.stepReady);
+                  ? `${s.siteChangesNote}: ${m.rawPrompt}${m.useDb || m.usesDatabase ? " • Firebase DB" : ""}`
+                  : `${m.siteTitle || "Website"} — ${s.stepReady}${m.useDb || m.usesDatabase ? " • Firebase DB" : ""}`)
+              : m.siteTitle
+                ? `${m.siteTitle} — ${s.stepReady}`
+                : (m.content || s.stepReady);
             return `<div class="bubble-model-wrap">
                   <div class="model-avatar-badge"><img src="./logo.svg" alt="Rayanexo"/></div>
                   <div class="bubble-model-col">
                     <div class="apple-card" style="gap:10px">
                       <div class="row-between">
                         <strong>${escapeHtml(headline)}</strong>
-                        ${m.useDb ? `<span class="status-pill status-approved">${escapeHtml(s.dbEnabledBadge)}</span>` : ""}
+                        ${m.useDb || m.usesDatabase ? `<span class="status-pill status-approved">${escapeHtml(s.dbEnabledBadge)}</span>` : ""}
                       </div>
                       <div class="studio-result-bar">
                         <button class="primary-btn" style="width:auto;min-height:40px;padding:8px 16px" data-studio-preview="1">${ICONS.expand}<span>${escapeHtml(s.fullscreenPreview)}</span></button>
@@ -2264,6 +2992,15 @@ function renderWebsiteSection(body) {
                   </div>`
                   )
                   .join("")}
+               </div>`
+            : ""
+        }
+
+        ${
+          hasHtml && !ws.loading && ws.mode !== "code"
+            ? `<div class="studio-inline-preview-card">
+                <iframe id="studioInlineIframe" class="studio-inline-iframe" sandbox="allow-scripts allow-forms allow-modals allow-popups"></iframe>
+                <button class="studio-inline-fab" id="studioInlineExpandBtn">${ICONS.expand}<span>${escapeHtml(s.fullscreenPreview)}</span></button>
                </div>`
             : ""
         }
@@ -2303,6 +3040,11 @@ function renderWebsiteSection(body) {
     </div>
   `;
 
+  const inlineIframe = document.getElementById("studioInlineIframe");
+  if (inlineIframe && hasHtml) {
+    inlineIframe.srcdoc = injectRayanexoDbRuntime(ws.html, ws.publishedSiteId || "__draft__", 1);
+  }
+
   const scroller = document.getElementById("studioFeedScroll");
   if (scroller) scroller.scrollTop = scroller.scrollHeight;
 
@@ -2311,8 +3053,14 @@ function renderWebsiteSection(body) {
     renderScreenBody();
   });
 
+  document.getElementById("webSavedListBtn")?.addEventListener("click", openSavedWebsitesModal);
+
   document.getElementById("webNewSiteBtn")?.addEventListener("click", () => {
+    if (state.user) {
+      localStorage.removeItem(`last_web_project_${state.user.uid}`);
+    }
     state.webState = {
+      projectId: null,
       html: "",
       title: "",
       mode: "preview",
@@ -2326,11 +3074,13 @@ function renderWebsiteSection(body) {
       publishedSiteId: null,
       publishedUrl: "",
       publishing: false,
+      userStartedNew: true,
     };
     renderScreenBody();
   });
 
   document.getElementById("webFullscreenBtn")?.addEventListener("click", openFullscreenPreviewOverlay);
+  document.getElementById("studioInlineExpandBtn")?.addEventListener("click", openFullscreenPreviewOverlay);
   body.querySelectorAll("[data-studio-preview]").forEach((b) => {
     b.onclick = openFullscreenPreviewOverlay;
   });
@@ -2418,20 +3168,33 @@ function renderLibrarySection(body) {
         filtered.length === 0
           ? `<div class="apple-card"><p style="color:var(--text-muted)">${escapeHtml(s.noLibraryItems)}</p></div>`
           : filtered
-              .map(
-                (item) => `
+              .map((item) => {
+                const thumbSrc = item.thumbnailBase64
+                  ? (item.thumbnailBase64.startsWith("data:") ? item.thumbnailBase64 : `data:image/jpeg;base64,${item.thumbnailBase64}`)
+                  : null;
+                return `
               <div class="apple-card">
                 <div class="row-between">
-                  <strong>${escapeHtml(item.title || kindLabelFor(item.kind))}</strong>
                   <span class="pill-chip">${escapeHtml(kindLabelFor(item.kind))}</span>
+                  <strong>${escapeHtml(item.title || kindLabelFor(item.kind))}</strong>
                 </div>
-                <p style="color:var(--text-muted);font-size:0.9rem">${escapeHtml(item.prompt)}</p>
+                ${
+                  thumbSrc
+                    ? `<img class="media-preview" src="${thumbSrc}" alt="${escapeHtml(item.title || "")}" style="max-height:220px;object-fit:cover;width:100%" />`
+                    : ""
+                }
+                <p style="color:var(--text-muted);font-size:0.88rem;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${escapeHtml(item.prompt)}</p>
                 <div class="row-gap">
                   ${item.kind === "website" ? `<button class="tinted-btn" data-open-web="${item.id}">${escapeHtml(s.previewMode)}</button>` : ""}
+                  ${
+                    thumbSrc
+                      ? `<a class="tinted-btn" href="${thumbSrc}" download="rayanexo-${item.id}.jpg">${ICONS.download}<span>${escapeHtml(s.downloadPng)}</span></a>`
+                      : ""
+                  }
                   <button class="tinted-btn danger-btn" data-del-creation="${item.id}">${ICONS.trash}<span>${escapeHtml(s.deleteChat)}</span></button>
                 </div>
-              </div>`
-              )
+              </div>`;
+              })
               .join("")
       }
     </div>
@@ -2446,7 +3209,15 @@ function renderLibrarySection(body) {
     btn.onclick = () => {
       const found = state.creations.find((c) => c.id === btn.getAttribute("data-open-web"));
       if (found) {
+        const matchingProject = state.websiteProjects.find(
+          (p) => (found.title && p.title === found.title) || (found.content && p.html === found.content)
+        );
+        if (matchingProject) {
+          loadWebsiteProject(matchingProject, { switchSection: true });
+          return;
+        }
         state.webState = {
+          projectId: null,
           html: found.content || "",
           title: found.title || "Website",
           mode: "preview",
@@ -2463,6 +3234,7 @@ function renderLibrarySection(body) {
           publishedSiteId: null,
           publishedUrl: "",
           publishing: false,
+          userStartedNew: false,
         };
         state.section = "WEBSITE";
         renderAll();

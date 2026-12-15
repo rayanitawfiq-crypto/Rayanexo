@@ -12,6 +12,7 @@ import com.example.data.model.PaymentOrder
 import com.example.data.model.SavedCreation
 import com.example.data.model.SubscriptionPlan
 import com.example.data.model.UserProfile
+import com.example.data.model.WebsiteProject
 import com.example.data.model.chatLimitForPlan
 import com.example.data.model.defaultPaymentConfigs
 import com.example.data.model.imageLimitForPlan
@@ -481,6 +482,129 @@ class RayanexoRepository(
             val uid = requireUserId()
             check(uid == userId)
             db.collection("users").document(uid).collection("creations").document(creationId)
+                .delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeWebsiteProjects(userId: String): Flow<List<WebsiteProject>> = flow {
+        val uid = requireUserId()
+        check(uid == userId)
+        val path = "users/$uid/websiteProjects"
+        emitAll(
+            db.collection("users").document(uid).collection("websiteProjects")
+                .orderBy("updatedAt", Query.Direction.DESCENDING)
+                .limit(40L)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(WebsiteProject::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun saveWebsiteProject(
+        userId: String,
+        existingProjectId: String?,
+        title: String,
+        prompt: String,
+        html: String,
+        messagesJson: String,
+        usesDatabase: Boolean,
+        publishedSiteId: String? = null,
+        publishedUrl: String? = null
+    ): Result<String> {
+        val colPath = "users/$userId/websiteProjects"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId)
+            val safeTitle = title.trim().ifBlank { "Rayanexo Site" }.take(140)
+            val safePrompt = prompt.trim().ifBlank { safeTitle }.take(4000)
+            val safeHtml = html.take(350000)
+            val safeMessagesJson = messagesJson.ifBlank { "[]" }.take(100000)
+            val safePubId = publishedSiteId?.trim()?.take(128)?.takeIf { it.isNotBlank() }
+            val safePubUrl = publishedUrl?.trim()?.take(400)?.takeIf { it.isNotBlank() }
+
+            val colRef = db.collection("users").document(uid).collection("websiteProjects")
+            val docRef = if (!existingProjectId.isNullOrBlank()) {
+                colRef.document(existingProjectId)
+            } else {
+                colRef.document()
+            }
+
+            if (!existingProjectId.isNullOrBlank()) {
+                val updatePayload = mutableMapOf<String, Any?>(
+                    "title" to safeTitle,
+                    "prompt" to safePrompt,
+                    "html" to safeHtml,
+                    "messagesJson" to safeMessagesJson,
+                    "usesDatabase" to usesDatabase,
+                    "publishedSiteId" to safePubId,
+                    "publishedUrl" to safePubUrl,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ).filterValues { it != null } as Map<String, Any>
+
+                val updated = runCatching { docRef.update(updatePayload).await() }
+                if (updated.isFailure) {
+                    val fullPayload = mutableMapOf<String, Any?>(
+                        "userId" to uid,
+                        "title" to safeTitle,
+                        "prompt" to safePrompt,
+                        "html" to safeHtml,
+                        "messagesJson" to safeMessagesJson,
+                        "usesDatabase" to usesDatabase,
+                        "publishedSiteId" to safePubId,
+                        "publishedUrl" to safePubUrl,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    ).filterValues { it != null } as Map<String, Any>
+                    docRef.set(fullPayload).await()
+                }
+            } else {
+                val fullPayload = mutableMapOf<String, Any?>(
+                    "userId" to uid,
+                    "title" to safeTitle,
+                    "prompt" to safePrompt,
+                    "html" to safeHtml,
+                    "messagesJson" to safeMessagesJson,
+                    "usesDatabase" to usesDatabase,
+                    "publishedSiteId" to safePubId,
+                    "publishedUrl" to safePubUrl,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ).filterValues { it != null } as Map<String, Any>
+                docRef.set(fullPayload).await()
+            }
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, colPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteWebsiteProject(userId: String, projectId: String): Result<Unit> {
+        val path = "users/$userId/websiteProjects/$projectId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId)
+            db.collection("users").document(uid).collection("websiteProjects").document(projectId)
                 .delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {

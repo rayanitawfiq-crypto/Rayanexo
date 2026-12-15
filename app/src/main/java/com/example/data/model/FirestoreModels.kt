@@ -189,6 +189,22 @@ data class PublishedSite(
 
 @Keep
 @IgnoreExtraProperties
+data class WebsiteProject(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val title: String = "Website",
+    val prompt: String = "",
+    val html: String = "",
+    val messagesJson: String = "[]",
+    val usesDatabase: Boolean = false,
+    val publishedSiteId: String? = null,
+    val publishedUrl: String? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
 data class PaymentMethodConfig(
     @DocumentId val id: String = "",
     val methodId: String = "",
