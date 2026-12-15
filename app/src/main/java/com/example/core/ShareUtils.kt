@@ -93,6 +93,27 @@ object ShareUtils {
         }
     }
 
+    fun shareVideoFile(context: Context, filePath: String, title: String = "Rayanexo Video") {
+        try {
+            val file = File(filePath)
+            if (!file.exists()) return
+            val uri: Uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                file
+            )
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "video/mp4"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, title)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(intent, title))
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to share video file", e)
+        }
+    }
+
     fun openWebUrl(context: Context, url: String) {
         try {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))

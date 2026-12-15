@@ -1,10 +1,21 @@
 package com.example.ui.screens
 
 import android.graphics.Bitmap
+import android.net.Uri
+import android.widget.MediaController
+import android.widget.VideoView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +49,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -48,7 +60,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,6 +71,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -65,16 +80,21 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.LocalStrings
-import com.example.data.model.videoLimitForPlan
+import com.example.core.ShareUtils
 import com.example.data.model.videoCreditCostFor
+import com.example.data.model.videoLimitForPlan
 import com.example.ui.GeneratedVideoResult
 import com.example.ui.GenerationUiState
 import com.example.ui.MainViewModel
 import com.example.ui.components.AppleGroupedSurface
+import com.example.ui.components.ApplePrimaryButton
 import com.example.ui.components.AppleSelectablePill
 import com.example.ui.components.AppleTintedPillButton
+import kotlinx.coroutines.delay
+import java.io.File
 
 @Composable
 fun VideoAiScreen(
@@ -105,6 +125,23 @@ fun VideoAiScreen(
     val currentCreditCost = videoCreditCostFor(selectedDuration)
     val listState = rememberLazyListState()
 
+    val exportMp4Launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("video/mp4")
+    ) { uri ->
+        val path = videoIdxPendingExport?.let { sessionVideos.getOrNull(it)?.videoFilePath }
+            ?: (videoState as? GenerationUiState.Success)?.data?.videoFilePath
+        if (uri != null && !path.isNullOrBlank()) {
+            val file = File(path)
+            if (file.exists()) {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    file.inputStream().use { input -> input.copyTo(out) }
+                }
+                viewModel.showBanner(strings.savedSuccess)
+            }
+        }
+        videoIdxPendingExport = null
+    }
+
     val exportKeyframeLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("image/png")
     ) { uri ->
@@ -129,7 +166,7 @@ fun VideoAiScreen(
             .navigationBarsPadding()
             .imePadding()
     ) {
-        // Chat-style Minimal Top Header
+        // Minimal Top Header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -178,7 +215,7 @@ fun VideoAiScreen(
             }
         }
 
-        // Honest 720p status strip
+        // Studio capability strip
         Surface(
             color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
             shape = RoundedCornerShape(14.dp),
@@ -194,7 +231,7 @@ fun VideoAiScreen(
                 Icon(
                     imageVector = Icons.Rounded.Videocam,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.secondary,
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
@@ -301,9 +338,16 @@ fun VideoAiScreen(
                             }
                             VideoResultChatCard(
                                 res = res,
-                                copyPromptLabel = strings.copyVeoPrompt,
-                                downloadLabel = strings.downloadPng,
                                 onCopyPrompt = { clipboard.setText(AnnotatedString(res.plan.veoPrompt)) },
+                                onDownloadMp4 = {
+                                    videoIdxPendingExport = idx
+                                    exportMp4Launcher.launch("rayanexo-video-720p.mp4")
+                                },
+                                onShareMp4 = {
+                                    res.videoFilePath?.let { path ->
+                                        ShareUtils.shareVideoFile(context, path, res.plan.title)
+                                    }
+                                },
                                 onDownloadKeyframe = {
                                     videoIdxPendingExport = idx
                                     exportKeyframeLauncher.launch("rayanexo-frame-720p.png")
@@ -314,7 +358,7 @@ fun VideoAiScreen(
 
                     if (pendingPrompt != null) {
                         item(key = "pending_video") {
-                            val loadingMsg = (videoState as? GenerationUiState.Loading)?.progressMessage ?: "Generating..."
+                            val loadingMsg = (videoState as? GenerationUiState.Loading)?.progressMessage ?: strings.videoStagePlan
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                     Surface(
@@ -393,7 +437,7 @@ fun VideoAiScreen(
             }
         }
 
-        // Floating Pill Composer (Chat-Style!)
+        // Floating Pill Composer
         val isLoading = videoState is GenerationUiState.Loading
         val canSend = prompt.isNotBlank() && !isLoading
         Box(
@@ -453,7 +497,10 @@ fun VideoAiScreen(
                             style = selectedStyle,
                             rateLimitMsg = strings.rateLimitMessage,
                             dailyLimitMsg = strings.dailyLimitReached,
-                            savedMsg = strings.savedToLibrary
+                            savedMsg = strings.savedToLibrary,
+                            stagePlanMsg = strings.videoStagePlan,
+                            stageFramesMsg = strings.videoStageFrames,
+                            stageRenderMsg = strings.videoStageRender
                         )
                     }
                     Surface(
@@ -495,11 +542,21 @@ fun VideoAiScreen(
 @Composable
 private fun VideoResultChatCard(
     res: GeneratedVideoResult,
-    copyPromptLabel: String,
-    downloadLabel: String,
     onCopyPrompt: () -> Unit,
+    onDownloadMp4: () -> Unit,
+    onShareMp4: () -> Unit,
     onDownloadKeyframe: () -> Unit
 ) {
+    val strings = LocalStrings.current
+    val aspect = when (res.aspectRatio) {
+        "9:16" -> 9f / 16f
+        "1:1" -> 1f
+        else -> 16f / 9f
+    }
+    val hasPlayableMp4 = remember(res.videoFilePath) {
+        !res.videoFilePath.isNullOrBlank() && File(res.videoFilePath).exists()
+    }
+
     AppleGroupedSurface {
         Text(res.plan.title, style = MaterialTheme.typography.titleLarge)
         Text(
@@ -508,22 +565,80 @@ private fun VideoResultChatCard(
             color = MaterialTheme.colorScheme.primary
         )
 
-        res.keyframeBitmap?.let { bmp ->
-            Image(
-                bitmap = bmp.asImageBitmap(),
-                contentDescription = res.plan.title,
+        if (hasPlayableMp4) {
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(
-                        when (res.aspectRatio) {
-                            "9:16" -> 9f / 16f
-                            "1:1" -> 1f
-                            else -> 16f / 9f
+                    .aspectRatio(aspect)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xFF05070D))
+            ) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { ctx ->
+                        VideoView(ctx).apply {
+                            val controller = MediaController(ctx)
+                            controller.setAnchorView(this)
+                            setMediaController(controller)
+                            setOnPreparedListener { mp ->
+                                mp.isLooping = true
+                                start()
+                            }
+                            setVideoURI(Uri.fromFile(File(res.videoFilePath!!)))
                         }
-                    )
-                    .clip(RoundedCornerShape(16.dp)),
-                contentScale = ContentScale.Crop
-            )
+                    },
+                    update = { vv ->
+                        if (vv.tag != res.videoFilePath) {
+                            vv.tag = res.videoFilePath
+                            vv.setVideoURI(Uri.fromFile(File(res.videoFilePath!!)))
+                            vv.start()
+                        }
+                    }
+                )
+            }
+        } else {
+            val frames = remember(res.keyframes, res.keyframeBitmap) {
+                res.keyframes.ifEmpty { listOfNotNull(res.keyframeBitmap) }
+            }
+            if (frames.isNotEmpty()) {
+                AnimatedKenBurnsPlayer(
+                    frames = frames,
+                    aspectRatio = aspect,
+                    contentDescription = res.plan.title
+                )
+            }
+        }
+
+        // Download / Share / Copy Action Row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (hasPlayableMp4) {
+                ApplePrimaryButton(onClick = onDownloadMp4) {
+                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(strings.downloadVideoLabel, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                }
+                AppleTintedPillButton(onClick = onShareMp4) {
+                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(strings.shareVideoLabel, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                }
+            } else if (res.keyframeBitmap != null) {
+                AppleTintedPillButton(onClick = onDownloadKeyframe) {
+                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(strings.downloadPng, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                }
+            }
+            AppleTintedPillButton(onClick = onCopyPrompt) {
+                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(strings.copyVeoPrompt, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            }
         }
 
         Surface(
@@ -533,33 +648,12 @@ private fun VideoResultChatCard(
         ) {
             Column(modifier = Modifier.padding(12.dp)) {
                 Text(
-                    text = "AI Production Prompt",
+                    text = strings.aiProductionPromptLabel,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(res.plan.veoPrompt, style = MaterialTheme.typography.bodyMedium)
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            AppleTintedPillButton(
-                onClick = onCopyPrompt,
-                modifier = Modifier.weight(1f)
-            ) {
-                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(copyPromptLabel, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-            }
-            if (res.keyframeBitmap != null) {
-                AppleTintedPillButton(onClick = onDownloadKeyframe) {
-                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(downloadLabel, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                }
             }
         }
 
@@ -575,18 +669,70 @@ private fun VideoResultChatCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = "Scene ${idx + 1} (${scene.timeRange})",
+                        text = "${strings.sceneLabel} ${idx + 1} (${scene.timeRange})",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(scene.visualDescription, style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        text = "Camera: ${scene.cameraMovement} • Audio: ${scene.audioCue}",
+                        text = "${strings.cameraLabel}: ${scene.cameraMovement} • ${strings.audioLabel}: ${scene.audioCue}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AnimatedKenBurnsPlayer(
+    frames: List<Bitmap>,
+    aspectRatio: Float,
+    contentDescription: String
+) {
+    var activeIndex by remember(frames) { mutableIntStateOf(0) }
+    LaunchedEffect(frames) {
+        if (frames.size > 1) {
+            while (true) {
+                delay(3200L)
+                activeIndex = (activeIndex + 1) % frames.size
+            }
+        }
+    }
+    val infiniteTransition = rememberInfiniteTransition(label = "ken_burns")
+    val zoom by infiniteTransition.animateFloat(
+        initialValue = 1.03f,
+        targetValue = 1.15f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3600, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "zoom"
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(aspectRatio)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFF05070D))
+    ) {
+        Crossfade(
+            targetState = frames[activeIndex.coerceIn(0, frames.lastIndex)],
+            animationSpec = tween(700),
+            label = "scene_crossfade"
+        ) { bmp ->
+            Image(
+                bitmap = bmp.asImageBitmap(),
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer(
+                        scaleX = zoom,
+                        scaleY = zoom
+                    )
+            )
         }
     }
 }

@@ -229,7 +229,16 @@ data class AppStrings(
     val zoomInLabel: String,
     val zoomOutLabel: String,
     val mobileViewLabel: String,
-    val desktopViewLabel: String
+    val desktopViewLabel: String,
+    val videoStagePlan: String,
+    val videoStageFrames: String,
+    val videoStageRender: String,
+    val downloadVideoLabel: String,
+    val shareVideoLabel: String,
+    val aiProductionPromptLabel: String,
+    val sceneLabel: String,
+    val cameraLabel: String,
+    val audioLabel: String
 )
 
 val EnglishStrings = AppStrings(
@@ -289,14 +298,14 @@ val EnglishStrings = AppStrings(
     savedToLibrary = "Published & saved to Library",
     webEmptyHint = "Describe your website idea below to build with live Preview & Publish.",
     videoTitle = "Videos",
-    videoSubtitle = "720p HD scene direction & keyframe visuals (10s = 15 credits).",
+    videoSubtitle = "720p HD multi-scene AI video rendering (50 free credits/day • 10s = 15 credits).",
     videoPromptHint = "Describe the video you want to create...",
     durationLabel = "Duration (720p HD)",
     aspectRatioLabel = "Ratio",
     styleLabel = "Style",
     generateStoryboard = "Generate",
     copyVeoPrompt = "Copy Prompt",
-    veoComingSoonNote = "Cloud 720p MP4 render: Coming soon (Storyboard & 720p keyframe active)",
+    veoComingSoonNote = "720p HD AI Video Studio • Free 50 credits/day • Playable MP4 & Download",
     imageTitle = "Images",
     imagePromptHint = "Describe the image you want to create...",
     generateImage = "Generate",
@@ -428,7 +437,16 @@ val EnglishStrings = AppStrings(
     zoomInLabel = "Zoom In",
     zoomOutLabel = "Zoom Out",
     mobileViewLabel = "Mobile",
-    desktopViewLabel = "Desktop"
+    desktopViewLabel = "Desktop",
+    videoStagePlan = "1/3 Directing scenes & camera motion...",
+    videoStageFrames = "2/3 Generating 720p AI scene frames...",
+    videoStageRender = "3/3 Encoding playable 720p MP4 video...",
+    downloadVideoLabel = "Download MP4",
+    shareVideoLabel = "Share Video",
+    aiProductionPromptLabel = "AI Production Prompt",
+    sceneLabel = "Scene",
+    cameraLabel = "Camera",
+    audioLabel = "Audio"
 )
 
 val KurdishStrings = AppStrings(
@@ -488,14 +506,14 @@ val KurdishStrings = AppStrings(
     savedToLibrary = "پابلیش بوو و ل پەرتوکخانێ هاتە هەڵگرتن",
     webEmptyHint = "هزرا وێبسایتێ خۆ ل خوارێ بنڤیسە دا ب پرێڤیو و پابلیش ئامادە ببیت.",
     videoTitle = "ڤیدیۆ",
-    videoSubtitle = "دیمەن و وێنێ سەرەکی یێ 720p (١٠ چرکە = ١٥ کرێدیت).",
+    videoSubtitle = "دروستکرنا ڤیدیۆیا 720p HD ب ئەی ئای (ڕۆژانە ٥٠ کرێدیت ب بەلاش • ١٠ چرکە = ١٥ کرێدیت).",
     videoPromptHint = "وەسفا ڤیدیۆیا تە دڤێت چێکەی بنڤیسە...",
     durationLabel = "ماوە (720p HD)",
     aspectRatioLabel = "قەبارە",
     styleLabel = "شێواز",
     generateStoryboard = "چێکرن",
     copyVeoPrompt = "کۆپیکرنا پرۆمپتی",
-    veoComingSoonNote = "ڕەندەرێ MP4 ل کلاودی: ل نێزیک (نها پلان و وێنێ 720p ئامادەیە)",
+    veoComingSoonNote = "ستۆدیۆیا ڤیدیۆیا 720p HD • ڕۆژانە ٥٠ کرێدیت ب بەلاش • داگرتنا MP4",
     imageTitle = "وێنە",
     imagePromptHint = "وەسفا وێنەیێ تە دڤێت چێکەی بنڤیسە...",
     generateImage = "چێکرن",
@@ -627,7 +645,16 @@ val KurdishStrings = AppStrings(
     zoomInLabel = "مەزنکرن",
     zoomOutLabel = "بچویککرن",
     mobileViewLabel = "مۆبایل",
-    desktopViewLabel = "دێسکتۆپ"
+    desktopViewLabel = "دێسکتۆپ",
+    videoStagePlan = "١/٣ ئامادەکرنا دیمەن و جوڵا کامێرایێ...",
+    videoStageFrames = "٢/٣ دروستکرنا دیمەنێن 720p ب ئەی ئای...",
+    videoStageRender = "٣/٣ ڕەندەرکرنا فایلێ ڤیدیۆیا 720p MP4...",
+    downloadVideoLabel = "داگرتنا MP4",
+    shareVideoLabel = "بەلاڤکرنا ڤیدیۆیێ",
+    aiProductionPromptLabel = "پرۆمپتێ بەرهەمئینانێ",
+    sceneLabel = "دیمەن",
+    cameraLabel = "کامێرا",
+    audioLabel = "دەنگ"
 )
 
 val ArabicStrings = AppStrings(
@@ -687,14 +714,14 @@ val ArabicStrings = AppStrings(
     savedToLibrary = "تم النشر والحفظ في المكتبة",
     webEmptyHint = "اكتب فكرة موقعك أدناه لتوليد كود مع معاينة ونشر.",
     videoTitle = "الفيديو",
-    videoSubtitle = "ينشئ مخطط مشاهد 720p مع صورة رئيسية (10 ثوانٍ = 15 رصيداً).",
+    videoSubtitle = "إنشاء فيديو 720p HD متعدد المشاهد (50 رصيد يومي مجاني • 10ث = 15 رصيد).",
     videoPromptHint = "صف الفيديو الذي تريد إنشاءه...",
     durationLabel = "المدة (دقة 720p)",
     aspectRatioLabel = "الأبعاد",
     styleLabel = "النمط",
     generateStoryboard = "إنشاء",
     copyVeoPrompt = "نسخ الوصف",
-    veoComingSoonNote = "التصدير السحابي المباشر بصيغة 720p MP4: قريباً",
+    veoComingSoonNote = "استوديو فيديو 720p HD • 50 رصيد يومي مجاني • تشغيل وتحميل MP4",
     imageTitle = "الصور",
     imagePromptHint = "صف الصورة التي تريد إنشاءها...",
     generateImage = "إنشاء",
@@ -826,7 +853,16 @@ val ArabicStrings = AppStrings(
     zoomInLabel = "تكبير",
     zoomOutLabel = "تصغير",
     mobileViewLabel = "هاتف",
-    desktopViewLabel = "سطح المكتب"
+    desktopViewLabel = "سطح المكتب",
+    videoStagePlan = "١/٣ إخراج المشاهد وحركة الكاميرا...",
+    videoStageFrames = "٢/٣ توليد لقطات AI بدقة 720p...",
+    videoStageRender = "٣/٣ معالجة وإنتاج ملف فيديو 720p MP4...",
+    downloadVideoLabel = "تحميل MP4",
+    shareVideoLabel = "مشاركة الفيديو",
+    aiProductionPromptLabel = "وصف الإنتاج بالذكاء الاصطناعي",
+    sceneLabel = "المشهد",
+    cameraLabel = "الكاميرا",
+    audioLabel = "الصوت"
 )
 
 fun stringsFor(language: AppLanguage): AppStrings = when (language) {

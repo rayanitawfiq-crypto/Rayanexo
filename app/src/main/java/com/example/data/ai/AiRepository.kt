@@ -24,6 +24,9 @@ import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -161,15 +164,15 @@ class AiRepository {
         if (e is RequestTimeoutException || e is QuotaExceededException) {
             return true
         }
-        if (e is ServerException) {
-            val message = e.message.orEmpty().lowercase()
-            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
-                return false
-            }
-            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
-                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
+        val msg = e.message.orEmpty().lowercase()
+        if ("app check" in msg || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(msg)) {
+            return false
         }
-        return false
+        if (e is ServerException) {
+            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(msg) ||
+                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in msg }
+        }
+        return "parse" in msg || "stream" in msg || "serialization" in msg || "empty" in msg
     }
 
     private suspend fun <T> runWithFallback(
@@ -283,11 +286,26 @@ class AiRepository {
         runWithFallback(primary, fallback) { model ->
             val chat = model.startChat(history = sdkHistory)
             val buffer = StringBuilder()
-            chat.sendMessageStream(inputContent).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) {
-                    buffer.append(delta)
-                    emit(buffer.toString())
+            try {
+                chat.sendMessageStream(inputContent).collect { chunk ->
+                    val delta = chunk.text
+                    if (!delta.isNullOrEmpty()) {
+                        buffer.append(delta)
+                        emit(buffer.toString())
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (streamErr: Exception) {
+                if (buffer.isNotEmpty() || !isTransientAiFailure(streamErr)) {
+                    throw streamErr
+                }
+                Log.w(TAG, "Chat stream failed, retrying unary sendMessage: ${streamErr.message}")
+                val unary = chat.sendMessage(inputContent)
+                val full = unary.text.orEmpty()
+                if (full.isNotBlank()) {
+                    buffer.append(full)
+                    emit(full)
                 }
             }
             if (buffer.isEmpty()) {
@@ -324,11 +342,29 @@ class AiRepository {
 
         runWithFallback(primary, fallback) { model ->
             val buffer = StringBuilder()
-            model.generateContentStream(fullPrompt).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) {
-                    buffer.append(delta)
-                    emit(sanitizeHtmlOutput(buffer.toString()))
+            try {
+                model.generateContentStream(fullPrompt).collect { chunk ->
+                    val delta = chunk.text
+                    if (!delta.isNullOrEmpty()) {
+                        buffer.append(delta)
+                        emit(sanitizeHtmlOutput(buffer.toString()))
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (streamErr: Exception) {
+                if (!isTransientAiFailure(streamErr) && buffer.isEmpty()) {
+                    throw streamErr
+                }
+                Log.w(TAG, "Website stream interrupted, retrying unary generateContent: ${streamErr.message}")
+                val unary = model.generateContent(fullPrompt)
+                val full = sanitizeHtmlOutput(unary.text.orEmpty())
+                if (full.isNotBlank()) {
+                    buffer.clear()
+                    buffer.append(full)
+                    emit(full)
+                } else if (buffer.isEmpty()) {
+                    throw streamErr
                 }
             }
             if (buffer.isEmpty()) {
@@ -402,13 +438,25 @@ class AiRepository {
         val planPrompt = """
             Create a structured $duration video storyboard in $aspectRatio aspect ratio with $style visual style for:
             $prompt
-            Return 3 to 5 clear sequential scenes with timestamps covering 0s to $duration.
+            Return 3 distinct sequential visual scenes with timestamps covering 0s to $duration.
         """.trimIndent()
 
         val jsonStr = runWithFallback(videoPlanPrimary, videoPlanFallback) { model ->
             val buffer = StringBuilder()
-            model.generateContentStream(planPrompt).collect { chunk ->
-                buffer.append(chunk.text.orEmpty())
+            try {
+                model.generateContentStream(planPrompt).collect { chunk ->
+                    buffer.append(chunk.text.orEmpty())
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (streamErr: Exception) {
+                if (buffer.isEmpty() && !isTransientAiFailure(streamErr)) throw streamErr
+                val unary = model.generateContent(planPrompt)
+                val full = unary.text.orEmpty()
+                if (full.isNotBlank()) {
+                    buffer.clear()
+                    buffer.append(full)
+                }
             }
             buffer.toString()
         }
@@ -441,5 +489,40 @@ class AiRepository {
             visualMood = obj.optString("visualMood", style),
             scenes = scenes
         )
+    }
+
+    suspend fun generateVideoKeyframes(
+        plan: VideoStoryboardPlan,
+        aspectRatio: String,
+        style: String
+    ): List<Bitmap> = coroutineScope {
+        val shotPrompts = if (plan.scenes.isNotEmpty()) {
+            plan.scenes.take(3).mapIndexed { idx, scene ->
+                "${plan.veoPrompt}. Shot ${idx + 1}: ${scene.visualDescription}. ${scene.cameraMovement}. Cinema 720p still"
+            }
+        } else {
+            listOf(
+                "${plan.veoPrompt}, opening establishing cinema frame",
+                "${plan.veoPrompt}, dynamic closeup cinema frame"
+            )
+        }
+
+        val jobs = shotPrompts.map { shotPrompt ->
+            async {
+                try {
+                    generateImage(
+                        prompt = shotPrompt,
+                        style = style,
+                        aspectRatio = aspectRatio
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Scene frame skipped: ${e.message}")
+                    null
+                }
+            }
+        }
+        jobs.awaitAll().filterNotNull()
     }
 }

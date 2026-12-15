@@ -12,6 +12,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.core.AppLanguage
 import com.example.core.AppThemeMode
+import com.example.core.VideoEncoderUtils
 import com.example.data.ai.AiRepository
 import com.example.data.firestore.DailyLimitExceededException
 import com.example.data.firestore.RayanexoRepository
@@ -54,6 +55,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.File
 
 private const val TAG = "MainViewModel"
 
@@ -84,6 +86,8 @@ data class GeneratedVideoResult(
     val prompt: String,
     val plan: VideoStoryboardPlan,
     val keyframeBitmap: Bitmap?,
+    val keyframes: List<Bitmap> = emptyList(),
+    val videoFilePath: String? = null,
     val duration: String,
     val aspectRatio: String,
     val style: String
@@ -93,7 +97,10 @@ data class WebsiteStudioMessage(
     val id: String,
     val role: String,
     val content: String,
-    val usesDatabase: Boolean = false
+    val usesDatabase: Boolean = false,
+    val isEdit: Boolean = false,
+    val siteTitle: String = "",
+    val rawPrompt: String = ""
 )
 
 enum class BuildStepStatus {
@@ -119,7 +126,8 @@ class MainViewModel(
     private val repository: RayanexoRepository,
     private val aiRepository: AiRepository,
     initialUserId: String?,
-    private val prefs: SharedPreferences? = null
+    private val prefs: SharedPreferences? = null,
+    private val cacheDir: File? = null
 ) : ViewModel() {
 
     private var lastAiRequestTimestampMs = 0L
@@ -593,8 +601,8 @@ class MainViewModel(
             appendLine("- Remaining Daily Credits Today: Chat Prompts = $chatRem/${plan.chatLimit}, Images = $imgRem/${plan.imageLimit}, Video Credits = $vidRem/${plan.videoLimit}")
             appendLine()
             appendLine("RAYANEXO APP FEATURES & PLANS:")
-            appendLine("- Sections: Ask Anything (AI Chat with file & image attachments), Images (AI image generation), Videos (720p storyboard planner + keyframe), Website Studio (step-by-step interactive website builder with fullscreen zoom preview, optional Firebase Database support, and live public Safari/browser Publish link), Library, and Plans & Upgrade.")
-            appendLine("- Monthly Plans: Free ($0: 20 chat, 3 images, 50 video), Starter ($${effBilling.starterPriceUsd ?: 20}: 150 chat, 20 images, 250 video), Pro ($${effBilling.proPriceUsd}: 400 chat, 50 images, 600 video), Ultra ($${effBilling.ultraPriceUsd}: 1000 chat, 120 images, 1500 video), Business ($${effBilling.businessPriceUsd ?: 200}: 2500 chat, 300 images, 3500 video), and Custom (custom pricing & limits via Telegram support: ${effBilling.telegramUrl}).")
+            appendLine("- Sections: Ask Anything (AI Chat with file & image attachments), Images (AI image generation), Videos (720p HD multi-scene AI video rendering & MP4 download with 50 free daily credits), Website Studio (step-by-step interactive website builder with fullscreen zoom preview, optional Firebase Database support, and live public Safari/browser Publish link), Library, and Plans & Upgrade.")
+            appendLine("- Daily Credits per Plan: Free ($0: 30 chat, 5 images, 50 video), Starter ($${effBilling.starterPriceUsd ?: 20}: 500 chat, 80 images, 1000 video), Pro ($${effBilling.proPriceUsd}: 1500 chat, 250 images, 3000 video), Ultra ($${effBilling.ultraPriceUsd}: 4000 chat, 600 images, 7500 video), Business ($${effBilling.businessPriceUsd ?: 200}: 10000 chat, 1500 images, 20000 video), and Custom (custom pricing & limits via Telegram support: ${effBilling.telegramUrl}).")
         }
     }
 
@@ -711,7 +719,10 @@ class MainViewModel(
                         id = "wmodel_${System.currentTimeMillis()}",
                         role = "model",
                         content = summaryText,
-                        usesDatabase = useDb
+                        usesDatabase = useDb,
+                        isEdit = isFollowUpEdit,
+                        siteTitle = extractedTitle ?: "Website",
+                        rawPrompt = cleanPrompt
                     )
                     _websiteState.value = GenerationUiState.Success(finalHtml)
                 } else {
@@ -742,7 +753,10 @@ class MainViewModel(
             WebsiteStudioMessage(
                 id = "wlib_m_${System.currentTimeMillis()}",
                 role = "model",
-                content = creation.title.ifBlank { "Website" }
+                content = creation.title.ifBlank { "Website" },
+                isEdit = false,
+                siteTitle = creation.title.ifBlank { "Website" },
+                rawPrompt = ""
             )
         )
         _websiteBuildSteps.value = emptyList()
@@ -986,7 +1000,10 @@ class MainViewModel(
         style: String,
         rateLimitMsg: String,
         dailyLimitMsg: String,
-        savedMsg: String
+        savedMsg: String,
+        stagePlanMsg: String = "1/3 Directing scenes & camera motion...",
+        stageFramesMsg: String = "2/3 Generating 720p AI scene frames...",
+        stageRenderMsg: String = "3/3 Encoding playable 720p MP4 video..."
     ) {
         val cleanPrompt = prompt.trim()
         if (cleanPrompt.isEmpty()) return
@@ -998,7 +1015,7 @@ class MainViewModel(
         viewModelScope.launch {
             val uid = awaitUserReady() ?: return@launch
             _pendingVideoPrompt.value = cleanPrompt
-            _videoState.value = GenerationUiState.Loading("1/2 Generating 720p scene direction & script...")
+            _videoState.value = GenerationUiState.Loading(stagePlanMsg)
             try {
                 val creditCost = videoCreditCostFor(duration)
                 val creditRes = repository.consumeCredit(uid, CreditKind.VIDEO, amount = creditCost)
@@ -1017,25 +1034,35 @@ class MainViewModel(
                     style = style
                 )
 
-                _videoState.value = GenerationUiState.Loading("2/2 Rendering 720p keyframe visual...")
-                val keyframe = try {
-                    aiRepository.generateImage(
-                        prompt = "Cinematic film still: ${plan.veoPrompt}",
-                        style = style,
+                _videoState.value = GenerationUiState.Loading(stageFramesMsg)
+                val keyframes = aiRepository.generateVideoKeyframes(
+                    plan = plan,
+                    aspectRatio = aspectRatio,
+                    style = style
+                )
+                val leadKeyframe = keyframes.firstOrNull()
+
+                val videoId = "vid_${System.currentTimeMillis()}"
+                _videoState.value = GenerationUiState.Loading(stageRenderMsg)
+                val mp4File = if (cacheDir != null && keyframes.isNotEmpty()) {
+                    VideoEncoderUtils.encodeAnimatedVideoMp4(
+                        cacheDir = cacheDir,
+                        videoId = videoId,
+                        frames = keyframes,
+                        durationLabel = duration,
                         aspectRatio = aspectRatio
                     )
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.w(TAG, "Keyframe preview optional step failed: ${e.message}")
+                } else {
                     null
                 }
 
                 val result = GeneratedVideoResult(
-                    id = "vid_${System.currentTimeMillis()}",
+                    id = videoId,
                     prompt = cleanPrompt,
                     plan = plan,
-                    keyframeBitmap = keyframe,
+                    keyframeBitmap = leadKeyframe,
+                    keyframes = keyframes,
+                    videoFilePath = mp4File?.absolutePath,
                     duration = duration,
                     aspectRatio = aspectRatio,
                     style = style
@@ -1043,7 +1070,7 @@ class MainViewModel(
                 _sessionVideos.value = _sessionVideos.value + result
                 _videoState.value = GenerationUiState.Success(result)
 
-                val thumbB64 = keyframe?.let { encodeThumbnailBase64(it) }
+                val thumbB64 = leadKeyframe?.let { encodeThumbnailBase64(it) }
                 val serializedPlan = JSONObject().apply {
                     put("title", plan.title)
                     put("veoPrompt", plan.veoPrompt)
@@ -1199,7 +1226,8 @@ class MainViewModel(
                     repository = RayanexoRepository(db),
                     aiRepository = AiRepository(),
                     initialUserId = initialUserId,
-                    prefs = prefs
+                    prefs = prefs,
+                    cacheDir = appContext.cacheDir
                 )
             }
         }

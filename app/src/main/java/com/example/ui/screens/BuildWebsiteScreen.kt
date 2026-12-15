@@ -554,8 +554,17 @@ fun BuildWebsiteScreen(
                                                 tint = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.size(18.dp)
                                             )
+                                            val dynamicHeadline = if (msg.siteTitle.isNotBlank() || msg.rawPrompt.isNotBlank()) {
+                                                if (msg.isEdit) {
+                                                    "${strings.siteChangesNote}: ${msg.rawPrompt}"
+                                                } else {
+                                                    "${msg.siteTitle.ifBlank { "Website" }} — ${strings.stepReady}"
+                                                }
+                                            } else {
+                                                msg.content
+                                            }
                                             Text(
-                                                text = msg.content,
+                                                text = dynamicHeadline,
                                                 style = MaterialTheme.typography.titleSmall,
                                                 fontWeight = FontWeight.SemiBold
                                             )

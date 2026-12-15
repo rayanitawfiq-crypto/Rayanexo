@@ -72,11 +72,11 @@ const ICONS = {
 };
 
 const PLANS = {
-  free: { wire: "free", chatLimit: 20, imageLimit: 3, videoLimit: 50, defaultUsd: 0 },
-  starter: { wire: "starter", chatLimit: 150, imageLimit: 20, videoLimit: 250, defaultUsd: 20 },
-  pro: { wire: "pro", chatLimit: 400, imageLimit: 50, videoLimit: 600, defaultUsd: 45 },
-  ultra: { wire: "ultra", chatLimit: 1000, imageLimit: 120, videoLimit: 1500, defaultUsd: 99 },
-  business: { wire: "business", chatLimit: 2500, imageLimit: 300, videoLimit: 3500, defaultUsd: 200 },
+  free: { wire: "free", chatLimit: 30, imageLimit: 5, videoLimit: 50, defaultUsd: 0 },
+  starter: { wire: "starter", chatLimit: 500, imageLimit: 80, videoLimit: 1000, defaultUsd: 20 },
+  pro: { wire: "pro", chatLimit: 1500, imageLimit: 250, videoLimit: 3000, defaultUsd: 45 },
+  ultra: { wire: "ultra", chatLimit: 4000, imageLimit: 600, videoLimit: 7500, defaultUsd: 99 },
+  business: { wire: "business", chatLimit: 10000, imageLimit: 1500, videoLimit: 20000, defaultUsd: 200 },
 };
 
 const MODEL_OPTIONS = [
@@ -149,9 +149,10 @@ const state = {
     publishing: false,
   },
   imageState: { ratio: "1:1", style: "Photorealistic", items: [], pending: null, loading: false },
-  videoState: { duration: "10s", ratio: "16:9", style: "Cinematic", items: [], pending: null, loading: false },
+  videoState: { duration: "10s", ratio: "16:9", style: "Cinematic", items: [], pending: null, stageText: "", loading: false },
   searchQuery: "",
   pendingAuthAction: null,
+  localPrefSyncUntil: 0,
   unsubs: [],
 };
 
@@ -635,11 +636,12 @@ function subscribeUserData(user) {
     state.userProfile = snap.exists() ? { id: snap.id, ...snap.data() } : null;
     const email = user.email || state.userProfile?.email || "";
     state.isAdmin = email.toLowerCase() === ADMIN_EMAIL || state.userProfile?.role === "admin";
-    if (state.userProfile?.preferredLanguage && state.userProfile.preferredLanguage !== state.lang) {
+    const allowRemoteSync = Date.now() > (state.localPrefSyncUntil || 0);
+    if (allowRemoteSync && state.userProfile?.preferredLanguage && state.userProfile.preferredLanguage !== state.lang) {
       state.lang = state.userProfile.preferredLanguage;
       localStorage.setItem("pref_lang", state.lang);
     }
-    if (state.userProfile?.preferredTheme && state.userProfile.preferredTheme !== state.theme) {
+    if (allowRemoteSync && state.userProfile?.preferredTheme && state.userProfile.preferredTheme !== state.theme) {
       state.theme = state.userProfile.preferredTheme;
       localStorage.setItem("pref_theme", state.theme);
     }
@@ -805,8 +807,8 @@ function buildAskSystemInstruction() {
     `- Remaining Daily Credits Today: Chat Prompts = ${chatRem}/${usage.chatLimit}, Images = ${imgRem}/${usage.imageLimit}, Video Credits = ${vidRem}/${usage.videoLimit}`,
     "",
     "RAYANEXO APP FEATURES & PLANS:",
-    "- Sections: Ask Anything (AI Chat with file & image attachments), Images (AI image generation), Videos (720p storyboard planner + keyframe), Website Studio (step-by-step interactive website builder with live fullscreen zoom preview, optional Firebase Database persistence, and one-click public Safari/browser Publish link), Library, and Plans & Upgrade.",
-    `- Monthly Plans: Free ($0: 20 chat, 3 images, 50 video), Starter ($${bs.starterPriceUsd}: 150 chat, 20 images, 250 video), Pro ($${bs.proPriceUsd}: 400 chat, 50 images, 600 video), Ultra ($${bs.ultraPriceUsd}: 1000 chat, 120 images, 1500 video), Business ($${bs.businessPriceUsd}: 2500 chat, 300 images, 3500 video), and Custom (custom pricing & limits via Telegram support: ${bs.telegramUrl}).`,
+    "- Sections: Ask Anything (AI Chat with file & image attachments), Images (AI image generation), Videos (720p HD multi-scene AI video rendering & export with 50 free daily credits), Website Studio (step-by-step interactive website builder with live fullscreen zoom preview, optional Firebase Database persistence, and one-click public Safari/browser Publish link), Library, and Plans & Upgrade.",
+    `- Daily Credits per Plan: Free ($0: 30 chat, 5 images, 50 video), Starter ($${bs.starterPriceUsd}: 500 chat, 80 images, 1000 video), Pro ($${bs.proPriceUsd}: 1500 chat, 250 images, 3000 video), Ultra ($${bs.ultraPriceUsd}: 4000 chat, 600 images, 7500 video), Business ($${bs.businessPriceUsd}: 10000 chat, 1500 images, 20000 video), and Custom (custom pricing & limits via Telegram support: ${bs.telegramUrl}).`,
   ].join("\n");
 }
 
@@ -882,6 +884,18 @@ async function sendChatPrompt(text) {
         state.streamingText = reply;
         renderScreenBody();
       }
+      if (!reply.trim()) throw new Error("Empty chat stream");
+      return reply;
+    };
+    const runUnary = async (modelName) => {
+      const model = state.aiMod.getGenerativeModel(state.ai, {
+        model: modelName,
+        systemInstruction: sysPrompt,
+      });
+      const chat = model.startChat({ history: priorHistory });
+      const res = await chat.sendMessage(parts);
+      const reply = res?.response?.text?.() || "";
+      if (!reply.trim()) throw new Error("Empty chat response");
       return reply;
     };
 
@@ -889,10 +903,17 @@ async function sendChatPrompt(text) {
     try {
       reply = await runStream(state.selectedModel);
     } catch (primaryErr) {
-      if (!isNonTransientAiError(primaryErr) && state.selectedModel !== "gemini-3.5-flash-lite") {
-        reply = await runStream("gemini-3.5-flash-lite");
-      } else {
-        throw primaryErr;
+      if (isNonTransientAiError(primaryErr)) throw primaryErr;
+      try {
+        reply = await runUnary(state.selectedModel);
+      } catch (unaryErr) {
+        if (isNonTransientAiError(unaryErr)) throw unaryErr;
+        try {
+          reply = await runStream("gemini-3.5-flash-lite");
+        } catch (liteErr) {
+          if (isNonTransientAiError(liteErr)) throw liteErr;
+          reply = await runUnary("gemini-3.5-flash-lite");
+        }
       }
     }
 
@@ -979,6 +1000,145 @@ async function generateImageWeb(prompt) {
   }
 }
 
+function loadHtmlImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
+}
+
+function drawCoverImage(ctx, img, w, h, zoom, panX, panY, alpha = 1) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  const baseScale = Math.max(w / img.width, h / img.height);
+  const drawW = img.width * baseScale * zoom;
+  const drawH = img.height * baseScale * zoom;
+  const x = (w - drawW) * 0.5 + panX * (drawW - w) * 0.4;
+  const y = (h - drawH) * 0.5 + panY * (drawH - h) * 0.4;
+  ctx.drawImage(img, x, y, drawW, drawH);
+  ctx.restore();
+}
+
+function drawVideoFrameOnCanvas(ctx, imgs, w, h, progress) {
+  if (!imgs.length) return;
+  ctx.fillStyle = "#05070d";
+  ctx.fillRect(0, 0, w, h);
+  const count = imgs.length;
+  const exact = Math.min(count - 0.0001, Math.max(0, progress) * count);
+  const idx = Math.floor(exact);
+  const local = exact - idx;
+  const nextIdx = (idx + 1) % count;
+
+  const dirX = idx % 2 === 0 ? 1 : -1;
+  const zoomA = 1.06 + local * 0.14;
+  const panXA = dirX * (local - 0.5);
+  const panYA = (idx % 3 === 0 ? 0.35 : -0.35) * (local - 0.5);
+  drawCoverImage(ctx, imgs[idx], w, h, zoomA, panXA, panYA, 1);
+
+  if (count > 1 && local > 0.78) {
+    const fade = (local - 0.78) / 0.22;
+    drawCoverImage(ctx, imgs[nextIdx], w, h, 1.06, -dirX * 0.5, 0, fade);
+  }
+
+  const vig = ctx.createRadialGradient(w * 0.5, h * 0.5, w * 0.25, w * 0.5, h * 0.5, Math.max(w, h) * 0.75);
+  vig.addColorStop(0, "rgba(0,0,0,0)");
+  vig.addColorStop(1, "rgba(0,0,0,0.34)");
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, w, h);
+}
+
+async function synthesizeVideoBlob(frameUrls, durationStr, ratio) {
+  if (!frameUrls.length || typeof MediaRecorder === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  if (ratio === "9:16") {
+    canvas.width = 720;
+    canvas.height = 1280;
+  } else if (ratio === "1:1") {
+    canvas.width = 720;
+    canvas.height = 720;
+  } else {
+    canvas.width = 1280;
+    canvas.height = 720;
+  }
+  const stream = canvas.captureStream?.(24);
+  if (!stream) return null;
+
+  const mimeCandidates = [
+    "video/mp4;codecs=avc1.42E01E",
+    "video/mp4",
+    "video/webm;codecs=vp9",
+    "video/webm;codecs=vp8",
+    "video/webm",
+  ];
+  const mimeType = mimeCandidates.find((m) => {
+    try {
+      return MediaRecorder.isTypeSupported(m);
+    } catch {
+      return false;
+    }
+  });
+  if (!mimeType) return null;
+
+  const imgs = await Promise.all(frameUrls.map(loadHtmlImage));
+  const ctx = canvas.getContext("2d");
+  const totalSec = parseInt(durationStr, 10) || 10;
+  const totalMs = Math.min(totalSec, 15) * 1000;
+
+  return new Promise((resolve) => {
+    try {
+      const chunks = [];
+      const rec = new MediaRecorder(stream, {
+        mimeType,
+        videoBitsPerSecond: 2_600_000,
+      });
+      rec.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+      };
+      rec.onstop = () => {
+        if (!chunks.length) {
+          resolve(null);
+          return;
+        }
+        const blob = new Blob(chunks, { type: mimeType.split(";")[0] });
+        if (blob.size < 1024) {
+          resolve(null);
+          return;
+        }
+        resolve({
+          url: URL.createObjectURL(blob),
+          ext: mimeType.includes("mp4") ? "mp4" : "webm",
+        });
+      };
+      rec.onerror = () => resolve(null);
+
+      drawVideoFrameOnCanvas(ctx, imgs, canvas.width, canvas.height, 0);
+      rec.start(250);
+      const startTs = performance.now();
+      const step = () => {
+        const elapsed = performance.now() - startTs;
+        const p = Math.min(1, elapsed / totalMs);
+        drawVideoFrameOnCanvas(ctx, imgs, canvas.width, canvas.height, p);
+        if (elapsed < totalMs) {
+          requestAnimationFrame(step);
+        } else {
+          setTimeout(() => {
+            try {
+              rec.stop();
+            } catch {
+              resolve(null);
+            }
+          }, 120);
+        }
+      };
+      requestAnimationFrame(step);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
 async function generateVideoWeb(prompt) {
   const clean = prompt.trim();
   if (!clean || state.videoState.loading) return;
@@ -988,6 +1148,7 @@ async function generateVideoWeb(prompt) {
   }
   state.videoState.loading = true;
   state.videoState.pending = clean;
+  state.videoState.stageText = t().videoStagePlan;
   renderScreenBody();
   try {
     const cost = videoCostFor(state.videoState.duration);
@@ -996,10 +1157,10 @@ async function generateVideoWeb(prompt) {
     const runPlan = async (modelName) => {
       const model = state.aiMod.getGenerativeModel(state.ai, {
         model: modelName,
-        generationConfig: { responseMimeType: "application/json" },
+        generationConfig: { responseMimeType: "application/json", maxOutputTokens: 4096 },
       });
       const res = await model.generateContent(
-        `Create a JSON storyboard for a ${state.videoState.duration} ${state.videoState.ratio} ${state.videoState.style} 720p HD video about: ${clean}. JSON shape: {"title":"...","veoPrompt":"...","visualMood":"...","scenes":[{"timeRange":"0s-3s","visualDescription":"...","cameraMovement":"...","audioCue":"..."}]}`
+        `Create a JSON storyboard for a ${state.videoState.duration} ${state.videoState.ratio} ${state.videoState.style} 720p HD video about: ${clean}. Return 3 distinct sequential visual scenes. JSON shape: {"title":"...","veoPrompt":"...","visualMood":"...","scenes":[{"timeRange":"0s-3s","visualDescription":"...","cameraMovement":"...","audioCue":"..."}]}`
       );
       return JSON.parse(res.response.text());
     };
@@ -1012,15 +1173,39 @@ async function generateVideoWeb(prompt) {
       plan = await runPlan("gemini-3.5-flash-lite");
     }
 
-    let keyframeUrl = null;
+    state.videoState.stageText = t().videoStageFrames;
+    renderScreenBody();
+
+    const scenes = Array.isArray(plan.scenes) ? plan.scenes.slice(0, 3) : [];
+    const scenePrompts = scenes.length
+      ? scenes.map((sc, idx) => `${plan.veoPrompt || clean}. Shot ${idx + 1}: ${sc.visualDescription}. ${sc.cameraMovement}. ${state.videoState.style} style, aspect ratio ${state.videoState.ratio}, 720p cinema frame`)
+      : [
+          `${plan.veoPrompt || clean}, opening establishing shot, ${state.videoState.style} style, aspect ratio ${state.videoState.ratio}`,
+          `${plan.veoPrompt || clean}, dynamic mid shot, ${state.videoState.style} style, aspect ratio ${state.videoState.ratio}`,
+        ];
+
+    const imgModel = state.aiMod.getGenerativeModel(state.ai, {
+      model: "gemini-nano-banana-2.1",
+      generationConfig: { responseModalities: ["IMAGE"] },
+    });
+
+    const frameResults = await Promise.allSettled(
+      scenePrompts.map(async (p) => {
+        const kRes = await imgModel.generateContent(p);
+        const kPart = (kRes?.response?.candidates?.[0]?.content?.parts || []).find((pt) => pt.inlineData?.data);
+        return kPart ? `data:${kPart.inlineData.mimeType || "image/png"};base64,${kPart.inlineData.data}` : null;
+      })
+    );
+    const frameUrls = frameResults
+      .map((r) => (r.status === "fulfilled" ? r.value : null))
+      .filter(Boolean);
+
+    state.videoState.stageText = t().videoStageRender;
+    renderScreenBody();
+
+    let synthesized = null;
     try {
-      const imgModel = state.aiMod.getGenerativeModel(state.ai, {
-        model: "gemini-nano-banana-2.1",
-        generationConfig: { responseModalities: ["IMAGE"] },
-      });
-      const kRes = await imgModel.generateContent(`${plan.veoPrompt || clean}, 720p cinematic keyframe`);
-      const kPart = (kRes?.response?.candidates?.[0]?.content?.parts || []).find((p) => p.inlineData?.data);
-      if (kPart) keyframeUrl = `data:${kPart.inlineData.mimeType || "image/png"};base64,${kPart.inlineData.data}`;
+      synthesized = await synthesizeVideoBlob(frameUrls, state.videoState.duration, state.videoState.ratio);
     } catch {}
 
     state.videoState.items.push({
@@ -1030,7 +1215,10 @@ async function generateVideoWeb(prompt) {
       ratio: state.videoState.ratio,
       style: state.videoState.style,
       plan,
-      keyframeUrl,
+      frameUrls,
+      keyframeUrl: frameUrls[0] || null,
+      videoBlobUrl: synthesized?.url || null,
+      videoExt: synthesized?.ext || "mp4",
     });
 
     await addDoc(collection(state.db, "users", state.user.uid, "creations"), {
@@ -1050,20 +1238,29 @@ async function generateVideoWeb(prompt) {
     handleAiFailure(e, "Video generation failed");
   } finally {
     state.videoState.pending = null;
+    state.videoState.stageText = "";
     state.videoState.loading = false;
     renderScreenBody();
   }
 }
 
-function createBuildSteps(useDb) {
+function stepLabelForKey(key) {
   const s = t();
+  if (key === "understand") return s.stepUnderstand;
+  if (key === "design") return s.stepDesign;
+  if (key === "build") return s.stepBuild;
+  if (key === "db") return s.stepDb;
+  return s.stepReady;
+}
+
+function createBuildSteps(useDb) {
   const list = [
-    { key: "understand", label: s.stepUnderstand, status: "active" },
-    { key: "design", label: s.stepDesign, status: "pending" },
-    { key: "build", label: s.stepBuild, status: "pending" },
+    { key: "understand", status: "active" },
+    { key: "design", status: "pending" },
+    { key: "build", status: "pending" },
   ];
-  if (useDb) list.push({ key: "db", label: s.stepDb, status: "pending" });
-  list.push({ key: "ready", label: s.stepReady, status: "pending" });
+  if (useDb) list.push({ key: "db", status: "pending" });
+  list.push({ key: "ready", status: "pending" });
   return list;
 }
 
@@ -1076,6 +1273,13 @@ function advanceStepsByLength(steps, charCount) {
   });
 }
 
+function cleanGeneratedHtml(raw) {
+  return String(raw || "")
+    .replace(/^```html?\s*/i, "")
+    .replace(/```$/i, "")
+    .trim();
+}
+
 async function generateWebsite(prompt, isEdit) {
   const clean = prompt.trim();
   if (!clean || state.webState.loading) return;
@@ -1086,7 +1290,7 @@ async function generateWebsite(prompt, isEdit) {
 
   const useDb = Boolean(state.webState.useDb);
   state.webState.loading = true;
-  state.webState.messages.push({ role: "user", content: clean, ts: Date.now() });
+  state.webState.messages.push({ role: "user", content: clean, usesDatabase: useDb, ts: Date.now() });
   state.webState.steps = createBuildSteps(useDb);
   if (!state.webState.title) state.webState.title = clean.slice(0, 50);
   renderScreenBody();
@@ -1099,7 +1303,7 @@ async function generateWebsite(prompt, isEdit) {
 
     const historyContext = state.webState.messages
       .slice(-6, -1)
-      .map((m) => `${m.role === "user" ? "User request" : "Changes made"}: ${m.content}`)
+      .map((m) => `${m.role === "user" ? "User request" : "Changes made"}: ${m.rawPrompt || m.siteTitle || m.content || ""}`)
       .join("\n");
 
     const fullPrompt =
@@ -1118,22 +1322,46 @@ async function generateWebsite(prompt, isEdit) {
       const model = state.aiMod.getGenerativeModel(state.ai, {
         model: modelName,
         systemInstruction: sysInstruction,
+        generationConfig: { maxOutputTokens: 8192 },
       });
       const res = await model.generateContentStream(fullPrompt);
       let html = "";
       for await (const ch of res.stream) {
         html += ch.text();
-        state.webState.html = html.replace(/^```html?\s*/i, "").replace(/```$/i, "").trim();
+        state.webState.html = cleanGeneratedHtml(html);
         advanceStepsByLength(state.webState.steps, state.webState.html.length);
         renderScreenBody();
       }
+      if (!state.webState.html) throw new Error("Empty website stream");
+    };
+
+    const unarySite = async (modelName) => {
+      const model = state.aiMod.getGenerativeModel(state.ai, {
+        model: modelName,
+        systemInstruction: sysInstruction,
+        generationConfig: { maxOutputTokens: 8192 },
+      });
+      const res = await model.generateContent(fullPrompt);
+      const html = cleanGeneratedHtml(res?.response?.text?.() || "");
+      if (!html) throw new Error("Empty website response");
+      state.webState.html = html;
     };
 
     try {
       await streamSite("gemini-4-hydrogen");
     } catch (primaryErr) {
       if (isNonTransientAiError(primaryErr)) throw primaryErr;
-      await streamSite("gemini-3.5-flash-lite");
+      try {
+        await unarySite("gemini-4-hydrogen");
+      } catch (unaryErr) {
+        if (isNonTransientAiError(unaryErr)) throw unaryErr;
+        try {
+          await streamSite("gemini-3.5-flash-lite");
+        } catch (liteErr) {
+          if (isNonTransientAiError(liteErr)) throw liteErr;
+          await unarySite("gemini-3.5-flash-lite");
+        }
+      }
     }
 
     state.webState.steps.forEach((st) => (st.status = "done"));
@@ -1141,17 +1369,17 @@ async function generateWebsite(prompt, isEdit) {
     if (titleMatch?.[1]?.trim()) {
       state.webState.title = titleMatch[1].trim().slice(0, 60);
     }
-    const summaryText = isEdit
-      ? `${t().siteChangesNote}: ${clean}${useDb ? " • Firebase DB" : ""}`
-      : `${state.webState.title || "Website"} — ${t().stepReady}${useDb ? " • Firebase DB" : ""}`;
     state.webState.messages.push({
       role: "model",
-      content: summaryText,
+      isEdit: Boolean(isEdit),
+      siteTitle: state.webState.title || "Website",
+      rawPrompt: clean,
       hasSite: true,
       useDb,
       ts: Date.now(),
     });
   } catch (e) {
+    state.webState.steps = [];
     handleAiFailure(e, "Website build failed");
   } finally {
     state.webState.loading = false;
@@ -1375,7 +1603,18 @@ document.addEventListener("click", () => {
   }
 });
 
+let activeCanvasVideoCleanups = [];
+function cleanupVideoCanvasLoops() {
+  activeCanvasVideoCleanups.forEach((fn) => {
+    try {
+      fn();
+    } catch {}
+  });
+  activeCanvasVideoCleanups = [];
+}
+
 function renderScreenBody() {
+  cleanupVideoCanvasLoops();
   const s = t();
   const body = document.getElementById("screenBody");
   const composer = document.getElementById("composerContainer");
@@ -1645,6 +1884,8 @@ function renderImagesSection(body) {
 }
 
 function renderVideosSection(body) {
+  cleanupVideoCanvasLoops();
+
   const s = t();
   const durations = ["5s", "10s", "15s"];
   const ratios = ["16:9", "9:16", "1:1"];
@@ -1665,33 +1906,55 @@ function renderVideosSection(body) {
                   <p style="color:var(--text-muted);font-size:0.9rem">${escapeHtml(s.videoPromptHint)}</p>
                 </div>`
               : state.videoState.items
-                  .map(
-                    (item) => `
+                  .map((item) => {
+                    const aspectCss =
+                      item.ratio === "9:16" ? "9/16" : item.ratio === "1:1" ? "1/1" : "16/9";
+                    return `
                     <div class="bubble-user-row"><div class="bubble-user">${escapeHtml(item.prompt)}</div></div>
                     <div class="apple-card">
                       <strong>${escapeHtml(item.plan.title || item.prompt)}</strong>
                       <div style="color:var(--primary);font-size:0.84rem">720p HD • ${escapeHtml(item.duration)} • ${escapeHtml(item.ratio)} • ${escapeHtml(item.plan.visualMood || item.style)}</div>
-                      ${item.keyframeUrl ? `<img class="media-preview" src="${item.keyframeUrl}" alt="Keyframe"/>` : ""}
-                      <div style="background:var(--surface-variant);padding:12px;border-radius:14px;font-size:0.88rem">${escapeHtml(item.plan.veoPrompt || "")}</div>
-                      <button class="tinted-btn" data-copy-veo="${item.id}">${ICONS.copy}<span>${escapeHtml(s.copyPromptLabel)}</span></button>
+                      ${
+                        item.videoBlobUrl
+                          ? `<video class="media-preview" src="${item.videoBlobUrl}" ${item.keyframeUrl ? `poster="${item.keyframeUrl}"` : ""} controls playsinline autoplay muted loop style="aspect-ratio:${aspectCss};background:#05070d;max-height:460px"></video>`
+                          : item.frameUrls?.length
+                            ? `<canvas class="media-preview" data-vid-canvas="${item.id}" style="aspect-ratio:${aspectCss};background:#05070d;max-height:460px;width:100%;display:block"></canvas>`
+                            : ""
+                      }
+                      <div class="row-gap" style="flex-wrap:wrap">
+                        ${
+                          item.videoBlobUrl
+                            ? `<a class="primary-btn" style="width:auto;min-height:40px;padding:8px 16px" href="${item.videoBlobUrl}" download="rayanexo-video-${item.id}.${item.videoExt || "mp4"}">${ICONS.download}<span>${escapeHtml(s.downloadVideoLabel)}</span></a>`
+                            : item.keyframeUrl
+                              ? `<a class="primary-btn" style="width:auto;min-height:40px;padding:8px 16px" href="${item.keyframeUrl}" download="rayanexo-frame-${item.id}.png">${ICONS.download}<span>${escapeHtml(s.downloadPng)}</span></a>`
+                              : ""
+                        }
+                        <button class="tinted-btn" data-copy-veo="${item.id}">${ICONS.copy}<span>${escapeHtml(s.copyPromptLabel)}</span></button>
+                      </div>
+                      <div style="background:var(--surface-variant);padding:12px;border-radius:14px;font-size:0.86rem">
+                        <strong style="display:block;margin-bottom:4px;font-size:0.82rem;color:var(--primary)">${escapeHtml(s.aiProductionPromptLabel)}</strong>
+                        ${escapeHtml(item.plan.veoPrompt || "")}
+                      </div>
                       ${(item.plan.scenes || [])
                         .map(
                           (sc, idx) => `
                           <div style="background:var(--surface-variant);padding:10px 12px;border-radius:12px;font-size:0.86rem">
-                            <strong style="color:var(--primary)">Scene ${idx + 1} (${escapeHtml(sc.timeRange)})</strong>
+                            <strong style="color:var(--primary)">${escapeHtml(s.sceneLabel)} ${idx + 1} (${escapeHtml(sc.timeRange)})</strong>
                             <div>${escapeHtml(sc.visualDescription)}</div>
                             <div style="color:var(--text-muted);font-size:0.8rem">${escapeHtml(sc.cameraMovement)} • ${escapeHtml(sc.audioCue)}</div>
                           </div>`
                         )
                         .join("")}
-                    </div>`
-                  )
+                    </div>`;
+                  })
                   .join("")
           }
           ${
             state.videoState.pending
               ? `<div class="bubble-user-row"><div class="bubble-user">${escapeHtml(state.videoState.pending)}</div></div>
-                 <div class="apple-card"><div class="typing-dots"><span></span><span></span><span></span></div></div>`
+                 <div class="apple-card">
+                   <div class="row-gap"><div class="typing-dots"><span></span><span></span><span></span></div><span style="font-size:0.88rem;color:var(--text-muted)">${escapeHtml(state.videoState.stageText || s.generatingLabel)}</span></div>
+                 </div>`
               : ""
           }
         </div>
@@ -1709,6 +1972,36 @@ function renderVideosSection(body) {
       </div>
     </div>
   `;
+
+  body.querySelectorAll("[data-vid-canvas]").forEach((canvas) => {
+    const vidId = canvas.getAttribute("data-vid-canvas");
+    const item = state.videoState.items.find((x) => x.id === vidId);
+    if (!item || !item.frameUrls?.length) return;
+    canvas.width = item.ratio === "9:16" ? 540 : 960;
+    canvas.height = item.ratio === "9:16" ? 960 : item.ratio === "1:1" ? 540 : 540;
+    if (item.ratio === "1:1") canvas.width = 540;
+    let alive = true;
+    let rafId = 0;
+    Promise.all(item.frameUrls.map(loadHtmlImage))
+      .then((imgs) => {
+        if (!alive) return;
+        const ctx = canvas.getContext("2d");
+        const durMs = (parseInt(item.duration, 10) || 10) * 1000;
+        const start = performance.now();
+        const tick = () => {
+          if (!alive) return;
+          const p = ((performance.now() - start) % durMs) / durMs;
+          drawVideoFrameOnCanvas(ctx, imgs, canvas.width, canvas.height, p);
+          rafId = requestAnimationFrame(tick);
+        };
+        tick();
+      })
+      .catch(() => {});
+    activeCanvasVideoCleanups.push(() => {
+      alive = false;
+      cancelAnimationFrame(rafId);
+    });
+  });
 
   body.querySelectorAll("[data-vdur]").forEach((b) => {
     b.onclick = () => {
@@ -1931,15 +2224,21 @@ function renderWebsiteSection(body) {
         }
 
         ${ws.messages
-          .map((m) =>
-            m.role === "user"
-              ? `<div class="bubble-user-row"><div class="bubble-user">${escapeHtml(m.content)}</div></div>`
-              : `<div class="bubble-model-wrap">
+          .map((m) => {
+            if (m.role === "user") {
+              return `<div class="bubble-user-row"><div class="bubble-user">${escapeHtml(m.content)}</div></div>`;
+            }
+            const headline = m.rawPrompt != null
+              ? (m.isEdit
+                  ? `${s.siteChangesNote}: ${m.rawPrompt}${m.useDb ? " • Firebase DB" : ""}`
+                  : `${m.siteTitle || "Website"} — ${s.stepReady}${m.useDb ? " • Firebase DB" : ""}`)
+              : (m.content || s.stepReady);
+            return `<div class="bubble-model-wrap">
                   <div class="model-avatar-badge"><img src="./logo.svg" alt="Rayanexo"/></div>
                   <div class="bubble-model-col">
                     <div class="apple-card" style="gap:10px">
                       <div class="row-between">
-                        <strong>${escapeHtml(m.content)}</strong>
+                        <strong>${escapeHtml(headline)}</strong>
                         ${m.useDb ? `<span class="status-pill status-approved">${escapeHtml(s.dbEnabledBadge)}</span>` : ""}
                       </div>
                       <div class="studio-result-bar">
@@ -1949,8 +2248,8 @@ function renderWebsiteSection(body) {
                       </div>
                     </div>
                   </div>
-                </div>`
-          )
+                </div>`;
+          })
           .join("")}
 
         ${
@@ -1961,7 +2260,7 @@ function renderWebsiteSection(body) {
                     (st, i) => `
                   <div class="build-step-row">
                     <span class="step-badge ${st.status}">${st.status === "done" ? ICONS.check : i + 1}</span>
-                    <span style="font-weight:${st.status === "active" ? "600" : "400"};color:${st.status === "pending" ? "var(--text-muted)" : "var(--text)"}">${escapeHtml(st.label)}</span>
+                    <span style="font-weight:${st.status === "active" ? "600" : "400"};color:${st.status === "pending" ? "var(--text-muted)" : "var(--text)"}">${escapeHtml(stepLabelForKey(st.key))}</span>
                   </div>`
                   )
                   .join("")}
@@ -2084,6 +2383,14 @@ function renderWebsiteSection(body) {
   };
 }
 
+function kindLabelFor(kind) {
+  const s = t();
+  if (kind === "website") return s.tabWeb;
+  if (kind === "image") return s.tabImage;
+  if (kind === "video") return s.tabVideo;
+  return kind;
+}
+
 function renderLibrarySection(body) {
   const s = t();
   if (!state.user) {
@@ -2115,8 +2422,8 @@ function renderLibrarySection(body) {
                 (item) => `
               <div class="apple-card">
                 <div class="row-between">
-                  <strong>${escapeHtml(item.title || item.kind)}</strong>
-                  <span class="pill-chip">${escapeHtml(item.kind)}</span>
+                  <strong>${escapeHtml(item.title || kindLabelFor(item.kind))}</strong>
+                  <span class="pill-chip">${escapeHtml(kindLabelFor(item.kind))}</span>
                 </div>
                 <p style="color:var(--text-muted);font-size:0.9rem">${escapeHtml(item.prompt)}</p>
                 <div class="row-gap">
@@ -2148,7 +2455,7 @@ function renderLibrarySection(body) {
           useDb: false,
           messages: [
             { role: "user", content: found.prompt || found.title || "Website", ts: Date.now() },
-            { role: "model", content: `${found.title || "Website"} — ${s.stepReady}`, hasSite: true, useDb: false, ts: Date.now() },
+            { role: "model", isEdit: false, siteTitle: found.title || "Website", rawPrompt: "", hasSite: true, useDb: false, ts: Date.now() },
           ],
           steps: [],
           fullscreenOpen: false,
@@ -2848,31 +3155,33 @@ function openSettingsModal() {
   });
   modal.querySelectorAll("[data-lang]").forEach((btn) => {
     btn.onclick = async () => {
+      state.localPrefSyncUntil = Date.now() + 4500;
       state.lang = btn.getAttribute("data-lang");
       localStorage.setItem("pref_lang", state.lang);
       applyLocaleAndTheme();
+      openSettingsModal();
+      renderAll();
       if (state.user && state.db) {
         await updateDoc(doc(state.db, "users", state.user.uid), {
           preferredLanguage: state.lang,
           updatedAt: serverTimestamp(),
         });
       }
-      openSettingsModal();
-      renderAll();
     };
   });
   modal.querySelectorAll("[data-theme-pick]").forEach((btn) => {
     btn.onclick = async () => {
+      state.localPrefSyncUntil = Date.now() + 4500;
       state.theme = btn.getAttribute("data-theme-pick");
       localStorage.setItem("pref_theme", state.theme);
       applyLocaleAndTheme();
+      openSettingsModal();
       if (state.user && state.db) {
         await updateDoc(doc(state.db, "users", state.user.uid), {
           preferredTheme: state.theme,
           updatedAt: serverTimestamp(),
         });
       }
-      openSettingsModal();
     };
   });
   const outBtn = document.getElementById("setSignOutBtn");

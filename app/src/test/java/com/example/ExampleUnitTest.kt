@@ -27,4 +27,27 @@ class ExampleUnitTest {
         assertEquals(45L, legacy.proPriceUsd)
         assertEquals(99L, legacy.ultraPriceUsd)
     }
+
+    @Test
+    fun dailyCreditQuotasAreExpandedAndMatched() {
+        assertEquals(30L, SubscriptionPlan.FREE.chatLimit)
+        assertEquals(5L, SubscriptionPlan.FREE.imageLimit)
+        assertEquals(50L, SubscriptionPlan.FREE.videoLimit)
+
+        assertEquals(500L, SubscriptionPlan.STARTER.chatLimit)
+        assertEquals(80L, SubscriptionPlan.STARTER.imageLimit)
+        assertEquals(1000L, SubscriptionPlan.STARTER.videoLimit)
+
+        assertEquals(1500L, SubscriptionPlan.PRO.chatLimit)
+        assertEquals(250L, SubscriptionPlan.PRO.imageLimit)
+        assertEquals(3000L, SubscriptionPlan.PRO.videoLimit)
+
+        assertEquals(4000L, SubscriptionPlan.ULTRA.chatLimit)
+        assertEquals(600L, SubscriptionPlan.ULTRA.imageLimit)
+        assertEquals(7500L, SubscriptionPlan.ULTRA.videoLimit)
+
+        assertEquals(10000L, SubscriptionPlan.BUSINESS.chatLimit)
+        assertEquals(1500L, SubscriptionPlan.BUSINESS.imageLimit)
+        assertEquals(20000L, SubscriptionPlan.BUSINESS.videoLimit)
+    }
 }

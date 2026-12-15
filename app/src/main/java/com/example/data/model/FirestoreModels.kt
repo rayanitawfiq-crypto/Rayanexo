@@ -6,8 +6,8 @@ import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 
-const val FREE_DAILY_CHAT_LIMIT = 20L
-const val FREE_DAILY_IMAGE_LIMIT = 3L
+const val FREE_DAILY_CHAT_LIMIT = 30L
+const val FREE_DAILY_IMAGE_LIMIT = 5L
 const val FREE_DAILY_VIDEO_LIMIT = 50L
 const val REQUEST_COOLDOWN_MS = 2000L
 const val ADMIN_PRIMARY_EMAIL = "rayanitawfiq@gmail.com"
@@ -22,11 +22,11 @@ enum class SubscriptionPlan(
     val videoLimit: Long,
     val defaultUsd: Long
 ) {
-    FREE("free", 20L, 3L, 50L, 0L),
-    STARTER("starter", 150L, 20L, 250L, 20L),
-    PRO("pro", 400L, 50L, 600L, 45L),
-    ULTRA("ultra", 1000L, 120L, 1500L, 99L),
-    BUSINESS("business", 2500L, 300L, 3500L, 200L);
+    FREE("free", 30L, 5L, 50L, 0L),
+    STARTER("starter", 500L, 80L, 1000L, 20L),
+    PRO("pro", 1500L, 250L, 3000L, 45L),
+    ULTRA("ultra", 4000L, 600L, 7500L, 99L),
+    BUSINESS("business", 10000L, 1500L, 20000L, 200L);
 
     companion object {
         fun fromWire(value: String?): SubscriptionPlan =
